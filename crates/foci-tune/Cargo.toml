@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 foci-tune-analysis = { path = "../foci-tune-analysis" }
 foci-trace = { git = "https://github.com/foci-rs/foci-trace" }
+foci-trace-usb = { git = "https://github.com/foci-rs/foci-trace" }
 axum = { version = "0.8.9", features = ["ws"] }
 tokio = { version = "1.53.3", features = ["full"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }

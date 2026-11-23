@@ -7,44 +7,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use foci_trace::protocol::FrameAssembler;
-use foci_trace::usb::{
-    OpenTraceDevice, TRACE_INTERFACE_CLASS, TRACE_PRODUCT_ID, TRACE_VENDOR_ID, find_trace_devices,
-};
-use nusb::MaybeFuture;
+use foci_trace_usb::{OpenTraceDevice, find_trace_devices};
 use tokio::sync::broadcast;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use crate::live::LiveState;
 
 const TRANSFER_SIZE: usize = 4096;
 const READ_TIMEOUT: Duration = Duration::from_millis(100);
-const BACKOFF_START: Duration = Duration::from_millis(500);
-const BACKOFF_MAX: Duration = Duration::from_secs(5);
 const WARN_INTERVAL: Duration = Duration::from_secs(60);
 
-/// A source of raw trace bytes for one board.
-pub trait FrameSource: Send {
-    /// USB serial of the board.
-    fn serial(&self) -> &str;
-
-    /// Reads the next chunk into `buf`: `Ok(Some(n))` for data, `Ok(None)` when the read
-    /// timed out with nothing to deliver.
-    ///
-    /// # Errors
-    ///
-    /// Any error means the interface is lost.
-    fn read_chunk(&mut self, buf: &mut [u8]) -> io::Result<Option<usize>>;
-}
-
-/// Why [`pump_source`] returned.
-#[derive(Debug)]
-pub enum PumpEnd {
-    /// The stop flag was set.
-    Stopped,
-    /// The source failed; the interface is gone.
-    Lost(io::Error),
-}
+// Re-export shared items from foci-trace-usb for public use
+pub use foci_trace_usb::session::{FrameSource, PumpEnd, candidate_serials, serials_to_open};
 
 /// Reads `source` until it fails or `stop` is set, updating `live` and broadcasting each
 /// assembled frame as `(serial, frame)`.
@@ -59,37 +33,17 @@ pub fn pump_source(
 ) -> PumpEnd {
     let serial = source.serial().to_owned();
     lock(live).mark_open(&serial, Instant::now());
-    let mut assembler = FrameAssembler::new();
-    let mut buf = vec![0u8; TRANSFER_SIZE];
-    let end = loop {
-        if stop.load(Ordering::Relaxed) {
-            break PumpEnd::Stopped;
-        }
-        let n = match source.read_chunk(&mut buf) {
-            Ok(Some(n)) => n,
-            Ok(None) => continue,
-            Err(e) => break PumpEnd::Lost(e),
-        };
-        let frames = match assembler.push(&buf[..n]) {
-            Ok(frames) => frames,
-            Err(e) => {
-                debug!(%serial, error = %e, "dropping unparseable trace bytes");
-                assembler.clear();
-                continue;
-            }
-        };
-        if frames.is_empty() {
-            continue;
-        }
+
+    let mut sink = |serial: &str, frame: Bytes| {
         let now = Instant::now();
         let mut state = lock(live);
-        for frame in frames {
-            state.ingest(&serial, &frame, now);
-            let _ = tx.send((serial.clone(), frame));
-        }
+        state.ingest(serial, &frame, now);
+        let _ = tx.send((serial.to_owned(), frame));
     };
+
+    let outcome = foci_trace_usb::session::pump_source(source, &mut sink, stop);
     lock(live).mark_closed(&serial);
-    end
+    outcome.end
 }
 
 fn lock(live: &Mutex<LiveState>) -> std::sync::MutexGuard<'_, LiveState> {
@@ -124,7 +78,7 @@ pub async fn run_trace_reader(
     stop: Arc<AtomicBool>,
 ) {
     let active: Arc<Mutex<HashSet<String>>> = Arc::default();
-    let mut backoff = BACKOFF_START;
+    let mut backoff = foci_trace_usb::session::Backoff::new();
     let mut last_warned: HashMap<String, Instant> = HashMap::new();
     while !stop.load(Ordering::Relaxed) {
         let active_now = active
@@ -149,7 +103,7 @@ pub async fn run_trace_reader(
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
-        match scan {
+        let found = match scan {
             Ok((devices, failed)) => {
                 let now = Instant::now();
                 for (serial, error) in failed {
@@ -161,50 +115,20 @@ pub async fn run_trace_reader(
                         last_warned.insert(serial, now);
                     }
                 }
-                if devices.is_empty() {
-                    backoff = (backoff * 2).min(BACKOFF_MAX);
-                } else {
-                    backoff = BACKOFF_START;
-                    for device in devices {
-                        last_warned.remove(&device.info.serial);
-                        spawn_reader(device, &live, &tx, &stop, &active);
-                    }
+                let found = !devices.is_empty();
+                for device in devices {
+                    last_warned.remove(&device.info.serial);
+                    spawn_reader(device, &live, &tx, &stop, &active);
                 }
+                found
             }
             Err(e) => {
                 warn!(error = %e, "trace interface scan failed");
-                backoff = (backoff * 2).min(BACKOFF_MAX);
+                false
             }
-        }
-        tokio::time::sleep(backoff).await;
+        };
+        tokio::time::sleep(backoff.next(found)).await;
     }
-}
-
-/// Serials to open on a rescan: every candidate not currently being read, so a board that
-/// was lost and a board never seen before are treated alike.
-pub fn serials_to_open(candidates: &[String], active: &HashSet<String>) -> Vec<String> {
-    let mut wanted: Vec<String> = candidates
-        .iter()
-        .filter(|serial| !active.contains(*serial))
-        .cloned()
-        .collect();
-    wanted.sort();
-    wanted.dedup();
-    wanted
-}
-
-/// Serials of attached FOCI trace devices, listed without claiming any interface.
-fn candidate_serials() -> Result<Vec<String>, nusb::Error> {
-    Ok(nusb::list_devices()
-        .wait()?
-        .filter(|d| {
-            d.vendor_id() == TRACE_VENDOR_ID
-                && d.product_id() == TRACE_PRODUCT_ID
-                && d.product_string().unwrap_or_default().starts_with("FOCI ")
-                && d.interfaces().any(|i| i.class() == TRACE_INTERFACE_CLASS)
-        })
-        .map(|d| d.serial_number().unwrap_or_default().to_owned())
-        .collect())
 }
 
 fn spawn_reader(
