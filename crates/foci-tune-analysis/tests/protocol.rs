@@ -224,6 +224,29 @@ fn unknown_frame_types_decode_as_other() {
 }
 
 #[test]
+fn unknown_frame_type_with_short_payload_is_truncated() {
+    let mut bytes = header(25, 8, 0, 100, 0, 0, 0);
+    bytes.extend_from_slice(&[0; 50]);
+    assert!(matches!(decode_frame(&bytes), Err(DecodeError::Truncated)));
+}
+
+#[test]
+fn metadata_with_more_than_sixteen_sources_is_rejected() {
+    let mut p = vec![1, 0, 17, 0];
+    for v in [260_000_000u32, 1000, 100, 10, 0, 0, 0, 0] {
+        p.extend_from_slice(&v.to_le_bytes());
+    }
+    push_str(&mut p, "fw");
+    push_str(&mut p, "FOCI Ouroboros");
+    push_str(&mut p, "2600abcd");
+    for idx in 0..17u8 {
+        p.extend_from_slice(&[1, idx, 1, b'c']);
+    }
+    let bytes = frame(5, 0, &p, 0, 1, 1);
+    assert!(matches!(decode_frame(&bytes), Err(DecodeError::Payload(_))));
+}
+
+#[test]
 fn bad_magic_is_rejected() {
     let mut bytes = frame(1, 0, &critical_payload(0, 0), 0, 0, 0);
     bytes[0] = 0;

@@ -8,6 +8,8 @@ use thiserror::Error;
 
 /// Trace protocol version this decoder accepts.
 pub const PROTOCOL_VERSION: u8 = 25;
+/// Most sources a metadata frame may declare.
+const MAX_SOURCES: u8 = 16;
 /// Length of the fixed frame header in bytes.
 pub const FRAME_HEADER_LEN: usize = foci_trace_proto::FRAME_HEADER_LEN;
 /// Header flag: frames were dropped immediately before this one.
@@ -329,13 +331,19 @@ pub fn decode_frame(bytes: &[u8]) -> Result<Frame, DecodeError> {
                     Frame::ControlState(header_converted, c.into())
                 }
                 foci_trace_proto::FrameBody::Metadata(m) => {
+                    if m.sources.len() > usize::from(MAX_SOURCES) {
+                        return Err(DecodeError::Payload("metadata source count exceeds 16"));
+                    }
                     Frame::Metadata(header_converted, m.into())
                 }
                 _ => Frame::Other(header_converted),
             })
         }
         _ => {
-            // For unknown frame types, just return Frame::Other without decoding payload
+            // Unknown frame types are not decoded, but a short payload is still truncation.
+            if bytes.len() < FRAME_HEADER_LEN + usize::from(header.payload_len) {
+                return Err(DecodeError::Truncated);
+            }
             Ok(Frame::Other(header.into()))
         }
     }
