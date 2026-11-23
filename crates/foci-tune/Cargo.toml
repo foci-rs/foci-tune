@@ -35,3 +35,4 @@ assert_cmd = "2.2.2"
 predicates = "3.1.4"
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
+zstd = "0.13"
