@@ -267,7 +267,7 @@ fn capture_round_trips_through_the_capture_reader() {
         capture.push(f);
     }
 
-    let summary = capture.finish(0).unwrap();
+    let summary = capture.finish().unwrap();
 
     assert_eq!(summary.frames, 5);
     assert_eq!(
@@ -373,7 +373,7 @@ fn capture_baseline_ignores_control_state_before_metadata() {
     capture.push(&frame(10, &control_state_payload(222), 0, 3, 3));
     capture.push(&frame(10, &control_state_payload(333), 0, 4, 4));
 
-    let summary = capture.finish(0).unwrap();
+    let summary = capture.finish().unwrap();
 
     assert_eq!(summary.frames, 4);
     assert_eq!(summary.first_control_state.len(), 1);

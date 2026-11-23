@@ -12,11 +12,6 @@ use foci_tune_analysis::protocol::{ControlState, Frame, decode_frame};
 
 const QUEUE_DEPTH: usize = 8192;
 
-enum CaptureMessage {
-    Frame(Vec<u8>),
-    Finish { lost: u64 },
-}
-
 /// What a finished capture holds.
 #[derive(Debug, Clone)]
 pub struct CaptureSummary {
@@ -38,7 +33,7 @@ pub struct CaptureSummary {
 /// over a bounded queue; the `Capture` itself can move between tasks.
 pub struct Capture {
     path: PathBuf,
-    frames_tx: mpsc::SyncSender<CaptureMessage>,
+    frames_tx: mpsc::SyncSender<Vec<u8>>,
     worker: JoinHandle<io::Result<()>>,
     frames: u64,
     frame_bytes: u64,
@@ -85,11 +80,7 @@ impl Capture {
     /// thread. The first control state per channel is recorded only for frames pushed after a
     /// metadata frame.
     pub fn push(&mut self, frame: &[u8]) {
-        if self
-            .frames_tx
-            .send(CaptureMessage::Frame(frame.to_vec()))
-            .is_err()
-        {
+        if self.frames_tx.send(frame.to_vec()).is_err() {
             return;
         }
         self.frames += 1;
@@ -108,19 +99,11 @@ impl Capture {
     /// Ends the zstd frame and closes the file. Consumes the capture, so nothing can be
     /// pushed afterwards.
     ///
-    /// # Arguments
-    ///
-    /// * `lost` - Number of frames lost due to channel overflow. If > 0, a host-loss
-    ///   record is written before finishing the zstd frame.
-    ///
     /// # Errors
     ///
     /// The first write error hit by the writer, or an error finalizing the file.
-    pub fn finish(self, lost: u64) -> io::Result<CaptureSummary> {
-        // Send the finish message with the lost count
-        let _ = self.frames_tx.send(CaptureMessage::Finish { lost });
+    pub fn finish(self) -> io::Result<CaptureSummary> {
         drop(self.frames_tx);
-        // The worker will write the host-loss record if lost > 0 before finishing
         self.worker
             .join()
             .map_err(|_| io::Error::other("capture writer panicked"))??;
@@ -137,14 +120,13 @@ impl Capture {
 fn write_capture(
     file: File,
     serial: &str,
-    frames_rx: &mpsc::Receiver<CaptureMessage>,
+    frames_rx: &mpsc::Receiver<Vec<u8>>,
     ready_tx: &mpsc::Sender<io::Result<()>>,
 ) -> io::Result<()> {
     let clock = CaptureClock::new().map_err(io::Error::other)?;
-    let start_host_ns = host_recv_ns(&clock)?;
     let mut writer = match ZstdWriter::new(BufWriter::new(file), &clock) {
         Ok(mut writer) => {
-            writer.write_device_table(0, start_host_ns, "", "", serial, b"")?;
+            writer.write_device_table(0, host_recv_ns(&clock)?, "", "", serial, b"")?;
             let _ = ready_tx.send(Ok(()));
             writer
         }
@@ -153,31 +135,8 @@ fn write_capture(
             return Ok(());
         }
     };
-    let mut lost = 0u64;
-    while let Ok(msg) = frames_rx.recv() {
-        match msg {
-            CaptureMessage::Frame(frame) => {
-                writer.write_firmware_frame(0, host_recv_ns(&clock)?, &frame)?;
-            }
-            CaptureMessage::Finish { lost: l } => {
-                lost = l;
-                break;
-            }
-        }
-    }
-    // Write host-loss record if any frames were lost
-    if lost > 0 {
-        use foci_trace_capture::HostLoss;
-        writer.write_host_loss(
-            0,
-            start_host_ns,
-            host_recv_ns(&clock)?,
-            HostLoss {
-                channel_drops: lost,
-                resync_bytes: 0,
-                usb_errors: 0,
-            },
-        )?;
+    while let Ok(frame) = frames_rx.recv() {
+        writer.write_firmware_frame(0, host_recv_ns(&clock)?, &frame)?;
     }
     writer.flush()?;
     let mut out = writer.finish()?;
@@ -186,103 +145,4 @@ fn write_capture(
 
 fn host_recv_ns(clock: &CaptureClock) -> io::Result<u64> {
     clock.host_recv_ns().map_err(io::Error::other)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use foci_trace_capture::CaptureReader;
-
-    #[test]
-    fn test_finish_with_lost_frames_writes_host_loss_record() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let path = temp_dir.path().join("test.ftrf");
-
-        let mut capture = Capture::start(&path, "TEST_SERIAL").unwrap();
-
-        // Push a few frames
-        let frame = vec![0xAA; 32];
-        for _ in 0..10 {
-            capture.push(&frame);
-        }
-
-        // Finish with lost=5
-        let summary = capture.finish(5).unwrap();
-        assert_eq!(summary.frames, 10);
-
-        // Read back the capture (decompress zstd first)
-        let compressed = std::fs::read(&path).unwrap();
-        let decompressed = zstd::decode_all(&compressed[..]).unwrap();
-        let mut reader = CaptureReader::new(&decompressed[..]).unwrap();
-
-        let mut device_records = 0;
-        let mut firmware_records = 0;
-        let mut host_loss_records = Vec::new();
-
-        for record in reader.records() {
-            let record = record.unwrap();
-            match record.record_type {
-                1 => device_records += 1,   // RECORD_TYPE_DEVICE_TABLE
-                2 => firmware_records += 1, // RECORD_TYPE_FIRMWARE_FRAME
-                3 => {
-                    // RECORD_TYPE_HOST_LOSS
-                    // Parse the payload: interval_start (8), channel_drops (8), resync_bytes (8), usb_errors (8)
-                    assert_eq!(record.payload.len(), 32);
-                    let channel_drops =
-                        u64::from_le_bytes(record.payload[8..16].try_into().unwrap());
-                    let resync_bytes =
-                        u64::from_le_bytes(record.payload[16..24].try_into().unwrap());
-                    let usb_errors = u64::from_le_bytes(record.payload[24..32].try_into().unwrap());
-                    host_loss_records.push((channel_drops, resync_bytes, usb_errors));
-                }
-                _ => panic!("unexpected record type {}", record.record_type),
-            }
-        }
-
-        assert_eq!(device_records, 1);
-        assert_eq!(firmware_records, 10);
-        assert_eq!(host_loss_records.len(), 1);
-        assert_eq!(host_loss_records[0], (5, 0, 0)); // channel_drops=5, others=0
-    }
-
-    #[test]
-    fn test_finish_with_no_lost_frames_writes_no_host_loss_record() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let path = temp_dir.path().join("test.ftrf");
-
-        let mut capture = Capture::start(&path, "TEST_SERIAL").unwrap();
-
-        // Push a few frames
-        let frame = vec![0xAA; 32];
-        for _ in 0..10 {
-            capture.push(&frame);
-        }
-
-        // Finish with lost=0
-        let summary = capture.finish(0).unwrap();
-        assert_eq!(summary.frames, 10);
-
-        // Read back the capture (decompress zstd first)
-        let compressed = std::fs::read(&path).unwrap();
-        let decompressed = zstd::decode_all(&compressed[..]).unwrap();
-        let mut reader = CaptureReader::new(&decompressed[..]).unwrap();
-
-        let mut device_records = 0;
-        let mut firmware_records = 0;
-        let mut host_loss_records = 0;
-
-        for record in reader.records() {
-            let record = record.unwrap();
-            match record.record_type {
-                1 => device_records += 1,
-                2 => firmware_records += 1,
-                3 => host_loss_records += 1,
-                _ => panic!("unexpected record type {}", record.record_type),
-            }
-        }
-
-        assert_eq!(device_records, 1);
-        assert_eq!(firmware_records, 10);
-        assert_eq!(host_loss_records, 0);
-    }
 }

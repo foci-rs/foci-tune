@@ -368,7 +368,7 @@ fn write_probe_capture(path: &Path, edges: usize) {
         let payload = probe_payload(position.round() as i32, 0, ff, torque);
         cap.push(&frame(1, &payload, 0, n as u32 + 1, ts));
     }
-    cap.finish(0).unwrap();
+    cap.finish().unwrap();
 }
 
 fn write_synthetic_capture(path: &Path, criticals: u32) {
@@ -379,7 +379,7 @@ fn write_synthetic_capture(path: &Path, criticals: u32) {
         let payload = critical_payload(k as i32 * 100, 655);
         cap.push(&frame(1, &payload, 0, k + 1, ts));
     }
-    cap.finish(0).unwrap();
+    cap.finish().unwrap();
 }
 
 #[test]

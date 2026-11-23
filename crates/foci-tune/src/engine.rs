@@ -442,7 +442,7 @@ impl Recorder {
                 }
             }
             Ok(Recorded {
-                summary: capture.finish(lost)?,
+                summary: capture.finish()?,
                 lost,
             })
         });
