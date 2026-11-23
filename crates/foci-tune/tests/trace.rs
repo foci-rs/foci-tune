@@ -6,8 +6,9 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use bytes::Bytes;
+use foci_trace_capture::read_capture;
+
 use foci_tune::capture::Capture;
-use foci_tune::capture_read::read_capture;
 use foci_tune::live::{LiveState, TraceMode};
 use foci_tune::trace::{FrameSource, PumpEnd, pump_source, serials_to_open};
 use tokio::sync::broadcast;

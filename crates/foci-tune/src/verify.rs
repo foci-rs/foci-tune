@@ -14,7 +14,7 @@ use foci_tune_analysis::standstill::standstill_metrics;
 use foci_tune_analysis::tracking::tracking_metrics;
 use foci_tune_analysis::units::{POSITION_UNITS_PER_REV, Regime};
 
-use crate::capture_read::{CaptureError, read_capture};
+use foci_trace_capture::{CaptureError, read_capture};
 
 /// Which analysis to verify.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]

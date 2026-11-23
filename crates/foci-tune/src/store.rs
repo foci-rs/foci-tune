@@ -10,6 +10,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use foci_trace_capture::read_capture;
 use foci_tune_analysis::fit::fit_damped;
 use foci_tune_analysis::probe::{Ensemble, FIT_RANGE, probe_ensembles, torque_psd};
 use foci_tune_analysis::protocol::{Critical, Frame, FrameHeader, decode_frame};
@@ -18,7 +19,6 @@ use foci_tune_analysis::units::Regime;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::capture_read::read_capture;
 pub use crate::model::new_id;
 use crate::model::{
     ChannelPlot, EnsemblePlot, FitOutcome, Lock, ProbePlot, PsdPlot, Run, RunId, RunState,

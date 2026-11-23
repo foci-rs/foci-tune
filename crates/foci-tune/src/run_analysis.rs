@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use foci_trace_capture::read_capture;
 use foci_tune_analysis::probe::probe_metrics;
 use foci_tune_analysis::protocol::{ControlState, Critical, Frame, FrameHeader, decode_frame};
 use foci_tune_analysis::signals::channel_series;
@@ -10,7 +11,6 @@ use foci_tune_analysis::standstill::standstill_metrics;
 use foci_tune_analysis::tracking::{split_speed_segments, tracking_metrics};
 use foci_tune_analysis::units::Regime;
 
-use crate::capture_read::read_capture;
 use crate::model::{
     ChannelMetrics, Metrics, ProbeRecord, StandstillRecord, StreamInfo, TrackingRecord,
 };
