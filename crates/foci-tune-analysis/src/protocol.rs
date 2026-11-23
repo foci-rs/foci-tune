@@ -1,21 +1,17 @@
-//! Decoder for protocol 25 trace frames (little-endian, 32-byte header).
+//! Adapter over foci-trace-proto for protocol 25 trace frames.
+//!
+//! This module wraps the shared foci-trace-proto decoder and enforces the protocol-25-only
+//! restriction that foci-tune requires. It provides a stable public API for the 13 call sites
+//! in the foci-tune codebase.
 
 use thiserror::Error;
 
 /// Trace protocol version this decoder accepts.
 pub const PROTOCOL_VERSION: u8 = 25;
 /// Length of the fixed frame header in bytes.
-pub const FRAME_HEADER_LEN: usize = 32;
+pub const FRAME_HEADER_LEN: usize = foci_trace_proto::FRAME_HEADER_LEN;
 /// Header flag: frames were dropped immediately before this one.
 pub const FLAG_DROP_GAP_BEFORE_THIS_FRAME: u8 = 1;
-
-const FRAME_MAGIC: u32 = 0x4352_5446;
-const CRITICAL_LEN: usize = 88;
-const CONTROL_STATE_LEN: usize = 88;
-const METADATA_FIXED_LEN: usize = 36;
-const METADATA_SCHEMA_VERSION: u8 = 1;
-const MAX_SOURCES: u8 = 16;
-const MAX_STRING_LEN: usize = 31;
 
 /// Frame types this decoder understands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +48,22 @@ pub struct FrameHeader {
     pub boot_id: u32,
 }
 
+impl From<foci_trace_proto::FrameHeader> for FrameHeader {
+    fn from(h: foci_trace_proto::FrameHeader) -> Self {
+        Self {
+            protocol_version: h.protocol_version,
+            frame_type: h.frame_type,
+            flags: h.flags,
+            payload_len: h.payload_len,
+            source_kind: h.source_kind,
+            source_index: h.source_index,
+            sequence: h.sequence,
+            timestamp_ticks: h.timestamp_ticks,
+            boot_id: h.boot_id,
+        }
+    }
+}
+
 /// Critical sample payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Critical {
@@ -76,6 +88,28 @@ pub struct Critical {
     pub torque_target: i16,
     /// Measured torque current, the low half of `PID_TORQUE_TARGET_TORQUE_ACTUAL`.
     pub torque_actual: i16,
+}
+
+impl From<foci_trace_proto::Critical> for Critical {
+    fn from(c: foci_trace_proto::Critical) -> Self {
+        // For protocol version 25, extract torque from interim_pid_torque_target_actual
+        let torque_packed = c.interim_pid_torque_target_actual.unwrap_or(0);
+        let torque_target = (torque_packed >> 16) as u16 as i16;
+        let torque_actual = torque_packed as u16 as i16;
+
+        Self {
+            step_position: c.step_position,
+            tmc_position_actual: c.tmc_position_actual,
+            position_error: c.position_error,
+            target_velocity: c.target_velocity,
+            pid_velocity_actual: c.pid_velocity_actual,
+            cached_pid_velocity_offset: c.cached_pid_velocity_offset,
+            velocity_error: c.velocity_error,
+            sample_flags: c.sample_flags,
+            torque_target,
+            torque_actual,
+        }
+    }
 }
 
 /// Applied control-state payload.
@@ -133,6 +167,38 @@ pub struct ControlState {
     pub voltage_limit: u16,
 }
 
+impl From<foci_trace_proto::ControlState> for ControlState {
+    fn from(c: foci_trace_proto::ControlState) -> Self {
+        Self {
+            change_sequence: c.change_sequence,
+            applied_tick: c.applied_tick,
+            applied_request: c.applied_request,
+            encoder_counts_per_rev: c.encoder_counts_per_rev,
+            pwm_hz: c.pwm_frequency_hz,
+            velocity_meter: c.velocity_meter,
+            velocity_filter_hz: c.velocity_filter_hz,
+            torque_filter_hz: c.torque_filter_hz,
+            position_filter_hz: c.position_filter_hz,
+            flux_filter_hz: c.flux_filter_hz,
+            velocity_p: c.velocity_p,
+            velocity_i: c.velocity_i,
+            position_p: c.position_p,
+            position_i: c.position_i,
+            torque_p: c.torque_p,
+            torque_i: c.torque_i,
+            flux_p: c.flux_p,
+            flux_i: c.flux_i,
+            velocity_ff_enable: c.velocity_ff_enable,
+            velocity_ff_permille: c.velocity_ff_permille,
+            accel_ff_enable: c.accel_ff_enable,
+            accel_ff_gain: c.accel_ff_gain,
+            decel_ff_gain: c.decel_ff_gain,
+            run_current: c.run_current,
+            voltage_limit: c.voltage_limit,
+        }
+    }
+}
+
 /// Stream metadata payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Metadata {
@@ -152,6 +218,25 @@ pub struct Metadata {
     pub serial: String,
     /// Declared sources as (kind, index, label).
     pub sources: Vec<(u8, u8, String)>,
+}
+
+impl From<foci_trace_proto::Metadata> for Metadata {
+    fn from(m: foci_trace_proto::Metadata) -> Self {
+        Self {
+            clock_freq: m.clock_freq,
+            critical_hz: m.critical_hz,
+            control_detail_hz: m.control_detail_hz,
+            status_hz: m.status_hz,
+            firmware_id: m.firmware_id,
+            product: m.product,
+            serial: m.serial,
+            sources: m
+                .sources
+                .into_iter()
+                .map(|s| (s.source_kind, s.source_index, s.label))
+                .collect(),
+        }
+    }
 }
 
 /// A decoded frame.
@@ -184,157 +269,6 @@ pub enum DecodeError {
     Payload(&'static str),
 }
 
-fn le<const N: usize>(b: &[u8], at: usize) -> Result<[u8; N], DecodeError> {
-    let end = at.checked_add(N).ok_or(DecodeError::Truncated)?;
-    b.get(at..end)
-        .and_then(|s| s.try_into().ok())
-        .ok_or(DecodeError::Truncated)
-}
-
-fn u8_at(b: &[u8], at: usize) -> Result<u8, DecodeError> {
-    Ok(le::<1>(b, at)?[0])
-}
-
-fn u16_at(b: &[u8], at: usize) -> Result<u16, DecodeError> {
-    Ok(u16::from_le_bytes(le(b, at)?))
-}
-
-fn u32_at(b: &[u8], at: usize) -> Result<u32, DecodeError> {
-    Ok(u32::from_le_bytes(le(b, at)?))
-}
-
-fn i32_at(b: &[u8], at: usize) -> Result<i32, DecodeError> {
-    Ok(i32::from_le_bytes(le(b, at)?))
-}
-
-fn u64_at(b: &[u8], at: usize) -> Result<u64, DecodeError> {
-    Ok(u64::from_le_bytes(le(b, at)?))
-}
-
-fn parse_header(bytes: &[u8]) -> Result<FrameHeader, DecodeError> {
-    if bytes.len() < FRAME_HEADER_LEN {
-        return Err(DecodeError::Truncated);
-    }
-    if u32_at(bytes, 0)? != FRAME_MAGIC {
-        return Err(DecodeError::BadMagic);
-    }
-    let protocol_version = u8_at(bytes, 4)?;
-    if protocol_version != PROTOCOL_VERSION {
-        return Err(DecodeError::UnsupportedVersion(protocol_version));
-    }
-    if usize::from(u8_at(bytes, 5)?) != FRAME_HEADER_LEN {
-        return Err(DecodeError::Payload("unsupported header length"));
-    }
-    Ok(FrameHeader {
-        protocol_version,
-        frame_type: u8_at(bytes, 6)?,
-        flags: u8_at(bytes, 7)?,
-        payload_len: u16_at(bytes, 8)?,
-        source_kind: u8_at(bytes, 10)?,
-        source_index: u8_at(bytes, 11)?,
-        sequence: u32_at(bytes, 12)?,
-        timestamp_ticks: u64_at(bytes, 16)?,
-        boot_id: u32_at(bytes, 24)?,
-    })
-}
-
-fn decode_critical(p: &[u8]) -> Result<Critical, DecodeError> {
-    if p.len() < CRITICAL_LEN {
-        return Err(DecodeError::Truncated);
-    }
-    let torque = u32_at(p, 64)?;
-    Ok(Critical {
-        step_position: i32_at(p, 0)?,
-        tmc_position_actual: i32_at(p, 4)?,
-        position_error: i32_at(p, 8)?,
-        target_velocity: i32_at(p, 12)?,
-        pid_velocity_actual: i32_at(p, 16)?,
-        cached_pid_velocity_offset: i32_at(p, 20)?,
-        velocity_error: i32_at(p, 24)?,
-        sample_flags: u8_at(p, 29)?,
-        torque_target: (torque >> 16) as u16 as i16,
-        torque_actual: torque as u16 as i16,
-    })
-}
-
-fn decode_control_state(p: &[u8]) -> Result<ControlState, DecodeError> {
-    if p.len() < CONTROL_STATE_LEN {
-        return Err(DecodeError::Truncated);
-    }
-    Ok(ControlState {
-        change_sequence: u32_at(p, 0)?,
-        applied_tick: u64_at(p, 4)?,
-        applied_request: u8_at(p, 12)?,
-        encoder_counts_per_rev: u32_at(p, 16)?,
-        pwm_hz: u32_at(p, 20)?,
-        velocity_meter: u8_at(p, 24)?,
-        velocity_filter_hz: u16_at(p, 28)?,
-        torque_filter_hz: u16_at(p, 30)?,
-        position_filter_hz: u16_at(p, 32)?,
-        flux_filter_hz: u16_at(p, 34)?,
-        velocity_p: i32_at(p, 36)?,
-        velocity_i: i32_at(p, 40)?,
-        position_p: i32_at(p, 44)?,
-        position_i: i32_at(p, 48)?,
-        torque_p: i32_at(p, 52)?,
-        torque_i: i32_at(p, 56)?,
-        flux_p: i32_at(p, 60)?,
-        flux_i: i32_at(p, 64)?,
-        velocity_ff_enable: u8_at(p, 68)? != 0,
-        velocity_ff_permille: u16_at(p, 70)?,
-        accel_ff_enable: u8_at(p, 72)? != 0,
-        accel_ff_gain: u16_at(p, 74)?,
-        decel_ff_gain: u16_at(p, 76)?,
-        run_current: u32_at(p, 78)?,
-        voltage_limit: u16_at(p, 82)?,
-    })
-}
-
-fn read_str(p: &[u8], at: usize, what: &'static str) -> Result<(String, usize), DecodeError> {
-    let len = usize::from(u8_at(p, at)?);
-    if len > MAX_STRING_LEN {
-        return Err(DecodeError::Payload(what));
-    }
-    let start = at + 1;
-    let raw = p.get(start..start + len).ok_or(DecodeError::Truncated)?;
-    let s = std::str::from_utf8(raw).map_err(|_| DecodeError::Payload("string is not utf-8"))?;
-    Ok((s.to_owned(), start + len))
-}
-
-fn decode_metadata(p: &[u8]) -> Result<Metadata, DecodeError> {
-    if p.len() < METADATA_FIXED_LEN {
-        return Err(DecodeError::Truncated);
-    }
-    if u8_at(p, 0)? != METADATA_SCHEMA_VERSION {
-        return Err(DecodeError::Payload("unsupported metadata schema version"));
-    }
-    let source_count = u8_at(p, 2)?;
-    if source_count > MAX_SOURCES {
-        return Err(DecodeError::Payload("metadata source count exceeds 16"));
-    }
-    let (firmware_id, at) = read_str(p, METADATA_FIXED_LEN, "metadata string exceeds 31 bytes")?;
-    let (product, at) = read_str(p, at, "metadata string exceeds 31 bytes")?;
-    let (serial, mut at) = read_str(p, at, "metadata string exceeds 31 bytes")?;
-    let mut sources = Vec::with_capacity(usize::from(source_count));
-    for _ in 0..source_count {
-        let kind = u8_at(p, at)?;
-        let index = u8_at(p, at + 1)?;
-        let (label, next) = read_str(p, at + 2, "source label exceeds 31 bytes")?;
-        sources.push((kind, index, label));
-        at = next;
-    }
-    Ok(Metadata {
-        clock_freq: u32_at(p, 4)?,
-        critical_hz: u32_at(p, 8)?,
-        control_detail_hz: u32_at(p, 12)?,
-        status_hz: u32_at(p, 16)?,
-        firmware_id,
-        product,
-        serial,
-        sources,
-    })
-}
-
 /// Decode one frame from the start of `bytes`.
 ///
 /// Trailing bytes beyond the declared payload are ignored.
@@ -344,17 +278,65 @@ fn decode_metadata(p: &[u8]) -> Result<Metadata, DecodeError> {
 /// Returns [`DecodeError`] when the header is malformed, the protocol version
 /// is not 25, or the payload is short or structurally invalid.
 pub fn decode_frame(bytes: &[u8]) -> Result<Frame, DecodeError> {
-    let header = parse_header(bytes)?;
-    let end = FRAME_HEADER_LEN + usize::from(header.payload_len);
-    let payload = bytes
-        .get(FRAME_HEADER_LEN..end)
-        .ok_or(DecodeError::Truncated)?;
-    Ok(match header.frame_type {
-        t if t == FrameType::Critical as u8 => Frame::Critical(header, decode_critical(payload)?),
-        t if t == FrameType::ControlState as u8 => {
-            Frame::ControlState(header, decode_control_state(payload)?)
+    // Parse the header first to check the protocol version before attempting payload decode
+    if bytes.len() < FRAME_HEADER_LEN {
+        return Err(DecodeError::Truncated);
+    }
+
+    let header = foci_trace_proto::FrameHeader::parse(bytes).map_err(|e| match e {
+        foci_trace_proto::ProtocolError::BadMagic => DecodeError::BadMagic,
+        foci_trace_proto::ProtocolError::TruncatedHeader => DecodeError::Truncated,
+        foci_trace_proto::ProtocolError::UnsupportedHeaderLength(_) => {
+            DecodeError::Payload("unsupported header length")
         }
-        t if t == FrameType::Metadata as u8 => Frame::Metadata(header, decode_metadata(payload)?),
-        _ => Frame::Other(header),
-    })
+        foci_trace_proto::ProtocolError::PayloadLengthTooLarge(_, _, _) => {
+            DecodeError::Payload("payload length exceeds maximum")
+        }
+    })?;
+
+    // Enforce protocol version 25
+    if header.protocol_version != PROTOCOL_VERSION {
+        return Err(DecodeError::UnsupportedVersion(header.protocol_version));
+    }
+
+    // Check if this is a frame type we decode (Critical=1, Metadata=5, ControlState=10)
+    // For other frame types, return Frame::Other without attempting payload decode
+    match header.frame_type {
+        1 | 5 | 10 => {
+            // Decode the full frame for typed frames only
+            let frame = foci_trace_proto::decode_frame(bytes).map_err(|e| match e {
+                foci_trace_proto::DecodeError::Truncated(_) => DecodeError::Truncated,
+                foci_trace_proto::DecodeError::Header(h) => match h {
+                    foci_trace_proto::ProtocolError::BadMagic => DecodeError::BadMagic,
+                    foci_trace_proto::ProtocolError::TruncatedHeader => DecodeError::Truncated,
+                    foci_trace_proto::ProtocolError::UnsupportedHeaderLength(_) => {
+                        DecodeError::Payload("unsupported header length")
+                    }
+                    foci_trace_proto::ProtocolError::PayloadLengthTooLarge(_, _, _) => {
+                        DecodeError::Payload("payload length exceeds maximum")
+                    }
+                },
+                foci_trace_proto::DecodeError::PayloadTooShort { .. } => DecodeError::Truncated,
+            })?;
+
+            // Convert to foci-tune's frame representation
+            let header_converted = frame.header.into();
+            Ok(match frame.body {
+                foci_trace_proto::FrameBody::Critical(c) => {
+                    Frame::Critical(header_converted, c.into())
+                }
+                foci_trace_proto::FrameBody::ControlState(c) => {
+                    Frame::ControlState(header_converted, c.into())
+                }
+                foci_trace_proto::FrameBody::Metadata(m) => {
+                    Frame::Metadata(header_converted, m.into())
+                }
+                _ => Frame::Other(header_converted),
+            })
+        }
+        _ => {
+            // For unknown frame types, just return Frame::Other without decoding payload
+            Ok(Frame::Other(header.into()))
+        }
+    }
 }
