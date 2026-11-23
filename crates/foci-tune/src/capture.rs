@@ -1,39 +1,16 @@
 //! Zstd-compressed capture files in the `foci-trace` format.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
-use foci_trace::capture_file::CaptureWriter;
-use foci_trace::clock::CaptureClock;
+use foci_trace_capture::{CaptureClock, ZstdWriter};
 use foci_tune_analysis::protocol::{ControlState, Frame, decode_frame};
-use structured_zstd::encoding::{CompressionLevel, StreamingEncoder};
-
-type Encoder = StreamingEncoder<BufWriter<File>>;
 
 const QUEUE_DEPTH: usize = 8192;
-
-#[derive(Clone)]
-struct SharedEncoder(Rc<RefCell<Option<Encoder>>>);
-
-impl Write for SharedEncoder {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0
-            .borrow_mut()
-            .as_mut()
-            .ok_or_else(|| io::Error::other("capture already finished"))?
-            .write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.borrow_mut().as_mut().map_or(Ok(()), Write::flush)
-    }
-}
 
 /// What a finished capture holds.
 #[derive(Debug, Clone)]
@@ -146,13 +123,10 @@ fn write_capture(
     frames_rx: &mpsc::Receiver<Vec<u8>>,
     ready_tx: &mpsc::Sender<io::Result<()>>,
 ) -> io::Result<()> {
-    let encoder = SharedEncoder(Rc::new(RefCell::new(Some(StreamingEncoder::new(
-        BufWriter::new(file),
-        CompressionLevel::Fastest,
-    )))));
     let clock = CaptureClock::new().map_err(io::Error::other)?;
-    let mut writer = match begin(&encoder, serial, &clock) {
-        Ok(writer) => {
+    let mut writer = match ZstdWriter::new(BufWriter::new(file), &clock) {
+        Ok(mut writer) => {
+            writer.write_device_table(0, host_recv_ns(&clock)?, "", "", serial, b"")?;
             let _ = ready_tx.send(Ok(()));
             writer
         }
@@ -165,23 +139,8 @@ fn write_capture(
         writer.write_firmware_frame(0, host_recv_ns(&clock)?, &frame)?;
     }
     writer.flush()?;
-    let encoder = encoder
-        .0
-        .borrow_mut()
-        .take()
-        .ok_or_else(|| io::Error::other("capture already finished"))?;
-    let mut out = encoder.finish()?;
+    let mut out = writer.finish()?;
     out.flush()
-}
-
-fn begin(
-    encoder: &SharedEncoder,
-    serial: &str,
-    clock: &CaptureClock,
-) -> io::Result<CaptureWriter<SharedEncoder>> {
-    let mut writer = CaptureWriter::new(encoder.clone(), clock)?;
-    writer.write_device_table(0, host_recv_ns(clock)?, "", "", serial, b"")?;
-    Ok(writer)
 }
 
 fn host_recv_ns(clock: &CaptureClock) -> io::Result<u64> {
