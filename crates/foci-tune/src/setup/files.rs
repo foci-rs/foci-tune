@@ -1,6 +1,6 @@
 //! Contents of the udev rule and the systemd unit that `setup` installs.
 
-use foci_trace::usb::{TRACE_PRODUCT_ID, TRACE_VENDOR_ID};
+use foci_trace_usb::{TRACE_PRODUCT_ID, TRACE_VENDOR_ID};
 
 /// Group the udev rule grants access to the trace device.
 pub(crate) const GROUP: &str = "plugdev";

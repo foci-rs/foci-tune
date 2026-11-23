@@ -2,7 +2,7 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use foci_trace::usb::{TRACE_PRODUCT_ID, TRACE_VENDOR_ID};
+use foci_trace_usb::{TRACE_PRODUCT_ID, TRACE_VENDOR_ID};
 use foci_tune::setup::{
     CommandOutcome, Host, InstallPlan, Runner, Setup, SetupError, install, remove, resolve_user,
 };
