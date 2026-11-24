@@ -293,3 +293,38 @@ fn torque_series_comes_from_the_target_half_not_the_pidin_field() {
 
     assert_eq!(s.torque, vec![0, -200, 200]);
 }
+
+#[test]
+fn unsupported_metadata_schema_is_rejected() {
+    // Build a metadata frame with schema version 2 (unsupported)
+    let mut payload = vec![
+        0x02, // payload_schema = 2 (unsupported)
+        0x00, // feature_revision
+        0x00, // source_count
+        0x00, // skipped_sample_counter_count
+    ];
+    for _ in 0..8 {
+        payload.extend_from_slice(&0u32.to_le_bytes());
+    }
+    // Add empty strings (firmware_id, product, serial)
+    payload.extend_from_slice(&[0, 0, 0]);
+
+    let raw = frame(5, 0, &payload, 0, 1, 1000);
+
+    let result = decode_frame(&raw);
+
+    // Should fail with Payload error, not succeed or fail with a different error
+    match result {
+        Err(DecodeError::Payload(msg)) => {
+            assert!(
+                msg.contains("unsupported metadata schema"),
+                "expected unsupported metadata schema error, got: {}",
+                msg
+            );
+        }
+        other => panic!(
+            "expected DecodeError::Payload for unsupported schema, got {:?}",
+            other
+        ),
+    }
+}

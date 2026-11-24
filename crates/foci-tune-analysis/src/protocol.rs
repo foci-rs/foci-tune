@@ -222,21 +222,28 @@ pub struct Metadata {
     pub sources: Vec<(u8, u8, String)>,
 }
 
-impl From<foci_trace_proto::Metadata> for Metadata {
-    fn from(m: foci_trace_proto::Metadata) -> Self {
-        Self {
-            clock_freq: m.clock_freq,
-            critical_hz: m.critical_hz,
-            control_detail_hz: m.control_detail_hz,
-            status_hz: m.status_hz,
-            firmware_id: m.firmware_id,
-            product: m.product,
-            serial: m.serial,
-            sources: m
-                .sources
-                .into_iter()
-                .map(|s| (s.source_kind, s.source_index, s.label))
-                .collect(),
+impl TryFrom<foci_trace_proto::Metadata> for Metadata {
+    type Error = DecodeError;
+
+    fn try_from(m: foci_trace_proto::Metadata) -> Result<Self, Self::Error> {
+        match m {
+            foci_trace_proto::Metadata::Supported(s) => Ok(Self {
+                clock_freq: s.clock_freq,
+                critical_hz: s.critical_hz,
+                control_detail_hz: s.control_detail_hz,
+                status_hz: s.status_hz,
+                firmware_id: s.firmware_id,
+                product: s.product,
+                serial: s.serial,
+                sources: s
+                    .sources
+                    .into_iter()
+                    .map(|src| (src.source_kind, src.source_index, src.label))
+                    .collect(),
+            }),
+            foci_trace_proto::Metadata::Unsupported { .. } => {
+                Err(DecodeError::Payload("unsupported metadata schema version"))
+            }
         }
     }
 }
@@ -331,10 +338,13 @@ pub fn decode_frame(bytes: &[u8]) -> Result<Frame, DecodeError> {
                     Frame::ControlState(header_converted, c.into())
                 }
                 foci_trace_proto::FrameBody::Metadata(m) => {
-                    if m.sources.len() > usize::from(MAX_SOURCES) {
+                    // Check source count before converting (only Supported variant has sources)
+                    if let foci_trace_proto::Metadata::Supported(ref s) = m
+                        && s.sources.len() > usize::from(MAX_SOURCES)
+                    {
                         return Err(DecodeError::Payload("metadata source count exceeds 16"));
                     }
-                    Frame::Metadata(header_converted, m.into())
+                    Frame::Metadata(header_converted, m.try_into()?)
                 }
                 _ => Frame::Other(header_converted),
             })
