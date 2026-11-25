@@ -1,9 +1,7 @@
 //! Derived physical series and gain unit conversions.
 
-use core::f64::consts::TAU;
-
 use crate::protocol::{Critical, FLAG_DROP_GAP_BEFORE_THIS_FRAME, FrameHeader};
-use crate::units::{POSITION_UNITS_PER_REV, Regime};
+use crate::units::Regime;
 
 /// Sample period assumed when a series has no usable timestamps.
 pub const FALLBACK_DT_S: f64 = 1e-3;
@@ -69,16 +67,6 @@ pub fn channel_series(frames: &[(FrameHeader, Critical)], regime: &Regime) -> Ch
             .push(h.flags & FLAG_DROP_GAP_BEFORE_THIS_FRAME != 0);
     }
     s
-}
-
-/// Velocity-loop integral corner frequency in Hz for a raw I gain.
-pub fn corner_hz(velocity_i_raw: i32, pwm_hz: u32) -> f64 {
-    f64::from(velocity_i_raw) * f64::from(pwm_hz) / (TAU * POSITION_UNITS_PER_REV)
-}
-
-/// Raw velocity I gain for a corner frequency, rounded to the nearest integer.
-pub fn velocity_i_raw(corner_hz: f64, pwm_hz: u32) -> i32 {
-    (corner_hz * TAU * POSITION_UNITS_PER_REV / f64::from(pwm_hz)).round() as i32
 }
 
 /// Formats a raw P gain (units of 1/256) as a decimal config value.

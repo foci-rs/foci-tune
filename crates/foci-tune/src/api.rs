@@ -20,7 +20,6 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use foci_tune_analysis::ladder::PID_GAIN_MAX_RAW;
 use foci_tune_analysis::recommend::Extension;
-use foci_tune_analysis::signals::corner_hz;
 use foci_tune_analysis::units::POSITION_UNITS_PER_REV;
 use foci_tune_analysis::verdict::Gates;
 use serde::de::DeserializeOwned;
@@ -316,8 +315,6 @@ pub struct ChannelView {
     pub channel: u8,
     /// The frame's values, raw.
     pub control: ControlSnapshot,
-    /// Velocity I as its integrator corner in Hz.
-    pub velocity_i_corner_hz: Option<f64>,
     /// One encoder count in position units.
     pub quantum_units: Option<f64>,
 }
@@ -810,8 +807,6 @@ impl<M: MoonrakerApi + 'static> Api<M> {
                     .map(|(&channel, c)| ChannelView {
                         channel,
                         control: ControlSnapshot::from(c),
-                        velocity_i_corner_hz: (c.pwm_hz > 0)
-                            .then(|| corner_hz(c.velocity_i, c.pwm_hz)),
                         quantum_units: (c.encoder_counts_per_rev > 0)
                             .then(|| POSITION_UNITS_PER_REV / f64::from(c.encoder_counts_per_rev)),
                     })

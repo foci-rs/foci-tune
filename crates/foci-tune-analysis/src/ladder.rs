@@ -2,21 +2,20 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::signals::velocity_i_raw;
-
 /// Largest raw gain `FOCI_SET_GAINS` accepts.
 pub const PID_GAIN_MAX_RAW: i32 = 0x7FFF;
 
 const DEFAULT_STEPS: i32 = 6;
-const CORNER_DEFAULTS_HZ: [f64; 4] = [25.0, 50.0, 75.0, 100.0];
+const VELOCITY_I_DEFAULTS: [f64; 4] = [200.0, 400.0, 600.0, 800.0];
 
 /// The single axis a ladder varies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LadderAxis {
     /// Velocity P gain, entered as a raw value.
     VelocityP,
-    /// Velocity I gain, entered as a corner frequency in Hz.
-    VelocityICornerHz,
+    /// Velocity I gain, entered as a raw value.
+    #[serde(alias = "VelocityICornerHz")]
+    VelocityI,
     /// Position P gain, entered as a raw value.
     PositionP,
 }
@@ -24,7 +23,7 @@ pub enum LadderAxis {
 /// A ladder value as the operator sees it and as it is written.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LadderValue {
-    /// Value in the axis' display unit.
+    /// Value as the operator entered it.
     pub shown: f64,
     /// Raw gain written to the board.
     pub raw: i32,
@@ -51,11 +50,8 @@ pub enum LadderError {
 ///
 /// Returns [`LadderError::OutOfRange`] when the raw value is negative, above
 /// [`PID_GAIN_MAX_RAW`], or the input is not finite.
-pub fn to_raw(axis: LadderAxis, shown: f64, pwm_hz: u32) -> Result<LadderValue, LadderError> {
-    let raw = match axis {
-        LadderAxis::VelocityP | LadderAxis::PositionP => shown.round() as i32,
-        LadderAxis::VelocityICornerHz => velocity_i_raw(shown, pwm_hz),
-    };
+pub fn to_raw(shown: f64) -> Result<LadderValue, LadderError> {
+    let raw = shown.round() as i32;
     if shown.is_finite() && (0..=PID_GAIN_MAX_RAW).contains(&raw) {
         Ok(LadderValue { shown, raw })
     } else {
@@ -64,7 +60,7 @@ pub fn to_raw(axis: LadderAxis, shown: f64, pwm_hz: u32) -> Result<LadderValue, 
 }
 
 /// Default ladder values for an axis, with every out-of-range rung omitted.
-pub fn default_values(axis: LadderAxis, current_raw: i32, pwm_hz: u32) -> Vec<LadderValue> {
+pub fn default_values(axis: LadderAxis, current_raw: i32) -> Vec<LadderValue> {
     let current = f64::from(current_raw);
     let shown: Vec<f64> = match axis {
         LadderAxis::VelocityP => (0..DEFAULT_STEPS)
@@ -73,12 +69,9 @@ pub fn default_values(axis: LadderAxis, current_raw: i32, pwm_hz: u32) -> Vec<La
         LadderAxis::PositionP => (0..DEFAULT_STEPS)
             .map(|k| current - 20.0 + f64::from(20 * k))
             .collect(),
-        LadderAxis::VelocityICornerHz => CORNER_DEFAULTS_HZ.to_vec(),
+        LadderAxis::VelocityI => VELOCITY_I_DEFAULTS.to_vec(),
     };
-    shown
-        .into_iter()
-        .filter_map(|s| to_raw(axis, s, pwm_hz).ok())
-        .collect()
+    shown.into_iter().filter_map(|s| to_raw(s).ok()).collect()
 }
 
 /// Queue order as `(value_index, repeat)`: value by value, repeat by repeat (A B C A B C).

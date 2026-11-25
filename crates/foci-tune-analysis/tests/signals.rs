@@ -1,7 +1,5 @@
 use foci_tune_analysis::protocol::{Critical, FrameHeader};
-use foci_tune_analysis::signals::{
-    ChannelSeries, channel_series, corner_hz, i_gain_param, p_gain_param, velocity_i_raw,
-};
+use foci_tune_analysis::signals::{ChannelSeries, channel_series, i_gain_param, p_gain_param};
 use foci_tune_analysis::units::{POSITION_UNITS_PER_REV, Regime};
 
 fn regime(rd: f64, cpr: u32) -> Regime {
@@ -104,16 +102,6 @@ fn series_maps_fields_and_marks_drop_gaps() {
     assert!((s.position_error_um[1] - 40_000.0).abs() < 1e-9);
     assert_eq!(s.ff_offset, vec![0, -7]);
     assert_eq!(s.torque, vec![0, -300]);
-}
-
-#[test]
-fn corner_round_trips_through_raw() {
-    assert!((corner_hz(412, 50_000) - 50.03).abs() < 0.01);
-    assert_eq!(velocity_i_raw(75.0, 50_000), 618);
-    assert_eq!(velocity_i_raw(75.0, 25_000), 1235);
-    for raw in [1, 412, 618, 1235] {
-        assert_eq!(velocity_i_raw(corner_hz(raw, 50_000), 50_000), raw);
-    }
 }
 
 #[test]

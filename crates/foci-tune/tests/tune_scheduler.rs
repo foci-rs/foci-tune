@@ -12,7 +12,7 @@ use foci_tune::tune::{
     Choice, PauseDecision, ProbeSettings, Seed, StandstillSettings, StepRequest, Tune, TuneError,
     TuneId, TuneScheduler, TuneSetup, TuneState, repeat_result,
 };
-use foci_tune_analysis::ladder::{LadderAxis, RungOutcome, to_raw};
+use foci_tune_analysis::ladder::{LadderAxis, RungOutcome};
 use foci_tune_analysis::recommend::{Extension, Recommendation};
 use foci_tune_analysis::rungs::{SeedRefused, rung_values};
 use foci_tune_analysis::verdict::{
@@ -233,7 +233,7 @@ async fn steps_follow_the_fixed_order() {
     tune.steps[0].chosen = Some(841);
     rig.store.write_tune(&tune).unwrap();
     let plan = sched.prepare_step(&id, step(0, 0, 1)).await.unwrap();
-    assert_eq!(plan.axis, LadderAxis::VelocityICornerHz);
+    assert_eq!(plan.axis, LadderAxis::VelocityI);
 
     let mut tune = rig.store.read_tune(&id).unwrap();
     tune.steps[1].chosen = Some(412);
@@ -1307,9 +1307,6 @@ async fn final_step_produces_the_config_block_with_three_accepted_values() {
             "{key}: {value} missing from\n{block}"
         );
     }
-    let corner = to_raw(LadderAxis::VelocityICornerHz, 60.0, tune.steps[1].pwm_hz).unwrap();
-    assert_eq!(chosen[1], corner.raw);
-    assert!(block.contains("Hz corner"), "{block}");
     let after = sched.choose(&id, Choice::Rung(0)).await;
     assert!(matches!(after, Err(TuneError::OutOfOrder(_))));
 }
@@ -1521,7 +1518,7 @@ async fn the_stored_run_count_is_the_announced_one() {
 
     let plan = sched.prepare_step(&id, step(-1, 1, 2)).await.unwrap();
 
-    assert_eq!(plan.axis, LadderAxis::VelocityICornerHz);
+    assert_eq!(plan.axis, LadderAxis::VelocityI);
     let stored = rig.store.read_tune(&id).unwrap();
     assert_eq!(stored.steps[1].seed_raw, 0);
     assert!(stored.steps[1].rungs.iter().all(|r| r.raw != 0));
@@ -1803,7 +1800,7 @@ async fn continuing_a_paused_extension_of_a_halted_step_runs_no_drift() {
         first.recommendation.and_then(|r| r.extend),
         Some(Extension::Below)
     );
-    let below = rung_values(first.axis, first.seed_raw, first.pwm_hz, -2, -2).values[0].raw;
+    let below = rung_values(first.axis, first.seed_raw, -2, -2).values[0].raw;
     no_edges_at(&rig, below);
 
     sched

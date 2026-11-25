@@ -206,8 +206,6 @@ pub struct TuneStep {
     /// read as the third octave.
     #[serde(default = "default_octave_divisions")]
     pub octave_divisions: u32,
-    /// PWM frequency the velocity I corners were converted with.
-    pub pwm_hz: u32,
     /// Gains and filters every run starts from, the swept axis replaced per rung.
     pub base: (Gains, Filters),
     /// Sessions this step's runs are filed under.
@@ -363,14 +361,13 @@ pub enum Choice {
     Recommended,
     /// A rung of the step, by index, measured with every repeat.
     Rung(usize),
-    /// A value in the axis' display unit: raw for velocity P and position P, Hz for the
-    /// velocity I corner.
+    /// A raw value typed by the operator.
     Value(f64),
 }
 
 const AXES: [LadderAxis; 3] = [
     LadderAxis::VelocityP,
-    LadderAxis::VelocityICornerHz,
+    LadderAxis::VelocityI,
     LadderAxis::PositionP,
 ];
 const STORE_POLL: Duration = Duration::from_millis(50);
@@ -384,8 +381,7 @@ const IDLE_POLL: Duration = Duration::from_millis(50);
 pub enum Seed {
     /// The axis' live gain, read when the step is prepared.
     Live,
-    /// A value in the axis' display unit: raw for velocity P and position P, Hz for the
-    /// velocity I corner.
+    /// A raw value typed by the operator.
     Typed(f64),
 }
 
@@ -522,16 +518,13 @@ fn now_s() -> u64 {
 fn axis_name(axis: LadderAxis) -> &'static str {
     match axis {
         LadderAxis::VelocityP => "velocity P",
-        LadderAxis::VelocityICornerHz => "velocity I corner (Hz)",
+        LadderAxis::VelocityI => "velocity I",
         LadderAxis::PositionP => "position P",
     }
 }
 
-fn shown_text(axis: LadderAxis, shown: f64) -> String {
-    match axis {
-        LadderAxis::VelocityICornerHz => format!("{shown:.1} Hz"),
-        LadderAxis::VelocityP | LadderAxis::PositionP => format!("{shown:.0}"),
-    }
+fn shown_text(shown: f64) -> String {
+    format!("{shown:.0}")
 }
 
 fn halt_text(halt: Halt, gates: &Gates) -> String {
@@ -582,17 +575,17 @@ fn snapshot_of(c: &ControlSnapshot) -> (Gains, Filters) {
 fn with_axis(mut gains: Gains, axis: LadderAxis, raw: i32) -> Gains {
     match axis {
         LadderAxis::VelocityP => gains.velocity_p = raw,
-        LadderAxis::VelocityICornerHz => gains.velocity_i = raw,
+        LadderAxis::VelocityI => gains.velocity_i = raw,
         LadderAxis::PositionP => gains.position_p = raw,
     }
     gains
 }
 
-fn live_seed(axis: LadderAxis, gains: &Gains, pwm_hz: u32) -> Result<i32, SeedRefused> {
+fn live_seed(axis: LadderAxis, gains: &Gains) -> Result<i32, SeedRefused> {
     match axis {
-        LadderAxis::VelocityP => seed_from(axis, f64::from(gains.velocity_p), pwm_hz),
-        LadderAxis::PositionP => seed_from(axis, f64::from(gains.position_p), pwm_hz),
-        LadderAxis::VelocityICornerHz => Ok(gains.velocity_i),
+        LadderAxis::VelocityP => seed_from(axis, f64::from(gains.velocity_p)),
+        LadderAxis::PositionP => seed_from(axis, f64::from(gains.position_p)),
+        LadderAxis::VelocityI => Ok(gains.velocity_i),
     }
 }
 
@@ -617,7 +610,7 @@ fn runs_per_repeat(setup: &TuneSetup) -> usize {
 
 /// Index of the rung at `k = 0`, if the ladder holds it.
 fn seed_index(step: &TuneStep) -> Option<usize> {
-    let seed = rung_values(step.axis, step.seed_raw, step.pwm_hz, 0, 0);
+    let seed = rung_values(step.axis, step.seed_raw, 0, 0);
     let raw = seed.values.first()?.raw;
     step.rungs.iter().position(|r| r.raw == raw)
 }
@@ -969,13 +962,12 @@ impl<M: MoonrakerApi + 'static> TuneScheduler<M> {
         let control = s.read_control_state(&stepper).await?;
         let base = snapshot_of(&control);
         let seed_raw = match request.seed {
-            Seed::Live => live_seed(axis, &base.0, control.pwm_hz)?,
-            Seed::Typed(shown) => seed_from(axis, shown, control.pwm_hz)?,
+            Seed::Live => live_seed(axis, &base.0)?,
+            Seed::Typed(shown) => seed_from(axis, shown)?,
         };
         let rungs = rung_values_in(
             axis,
             seed_raw,
-            control.pwm_hz,
             request.octave_divisions,
             request.lower_k,
             request.upper_k,
@@ -995,7 +987,6 @@ impl<M: MoonrakerApi + 'static> TuneScheduler<M> {
             lower_k: request.lower_k,
             upper_k: request.upper_k,
             octave_divisions: request.octave_divisions,
-            pwm_hz: control.pwm_hz,
             base,
             sessions,
             rungs: rungs
@@ -1028,8 +1019,8 @@ impl<M: MoonrakerApi + 'static> TuneScheduler<M> {
              The machine will move once the step is confirmed.",
             axis_name(axis),
             step.rungs.len(),
-            shown_text(axis, announcement_range.0),
-            shown_text(axis, announcement_range.1),
+            shown_text(announcement_range.0),
+            shown_text(announcement_range.1),
             request.repeats,
         );
         record.steps.push(step);
@@ -1196,17 +1187,11 @@ impl<M: MoonrakerApi + 'static> TuneScheduler<M> {
             Extension::Below => step.lower_k - 1,
             Extension::Above => step.upper_k + 1,
         };
-        let Some(value) = rung_values_in(
-            step.axis,
-            step.seed_raw,
-            step.pwm_hz,
-            step.octave_divisions,
-            k,
-            k,
-        )
-        .values
-        .first()
-        .copied() else {
+        let Some(value) = rung_values_in(step.axis, step.seed_raw, step.octave_divisions, k, k)
+            .values
+            .first()
+            .copied()
+        else {
             return Err(TuneError::NoExtension(
                 "The next gain is outside what the stepper accepts, so the ladder can't be extended that way."
                     .to_owned(),
@@ -1516,16 +1501,10 @@ impl<M: MoonrakerApi + 'static> TuneScheduler<M> {
             .fold(snapshot_gains, |gains, (axis, raw)| {
                 with_axis(gains, axis, raw)
             });
-        let pwm_hz = record
-            .steps
-            .iter()
-            .map(|step| step.pwm_hz)
-            .find(|&hz| hz > 0);
         Some(config_block::render(
             &record.setup.stepper,
             &gains,
             &filters,
-            pwm_hz,
         ))
     }
 }
@@ -1590,11 +1569,9 @@ fn measured_rung(step: &TuneStep, index: usize) -> Result<LadderValue, TuneError
 fn typed_value(step: &TuneStep, shown: f64) -> Result<LadderValue, TuneError> {
     let raw = match step.axis {
         LadderAxis::VelocityP | LadderAxis::PositionP => {
-            seed_from(step.axis, shown, step.pwm_hz).map_err(|e| e.to_string())
+            seed_from(step.axis, shown).map_err(|e| e.to_string())
         }
-        LadderAxis::VelocityICornerHz => to_raw(step.axis, shown, step.pwm_hz)
-            .map(|v| v.raw)
-            .map_err(|e| e.to_string()),
+        LadderAxis::VelocityI => to_raw(shown).map(|v| v.raw).map_err(|e| e.to_string()),
     };
     raw.map(|raw| LadderValue { shown, raw })
         .map_err(TuneError::InvalidRequest)

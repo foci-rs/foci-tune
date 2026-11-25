@@ -159,7 +159,7 @@ pub enum LadderRejected {
     /// A run precondition failed.
     #[error(transparent)]
     Precondition(#[from] Precondition),
-    /// The axis is not `velocity_p`, `velocity_i_corner_hz` or `position_p`.
+    /// The axis is not `velocity_p`, `velocity_i` or `position_p`.
     #[error("unknown ladder axis {0}")]
     UnknownAxis(String),
     /// No values or no repeats.
@@ -571,7 +571,7 @@ fn check_gains(g: &Gains) -> Result<(), String> {
 fn parse_axis(axis: &str) -> Result<LadderAxis, LadderRejected> {
     match axis {
         "velocity_p" => Ok(LadderAxis::VelocityP),
-        "velocity_i_corner_hz" => Ok(LadderAxis::VelocityICornerHz),
+        "velocity_i" | "velocity_i_corner_hz" => Ok(LadderAxis::VelocityI),
         "position_p" => Ok(LadderAxis::PositionP),
         other => Err(LadderRejected::UnknownAxis(other.to_owned())),
     }
@@ -913,17 +913,16 @@ impl<M: MoonrakerApi + 'static> Engine<M> {
             });
         }
         let (resolved, session, generation) = s.admit(&req.run).await?;
-        let pwm_hz = lock(&s.live)
+        lock(&s.live)
             .boards
             .get(&resolved.stepper.serial)
             .and_then(|b| b.channels.get(&resolved.stepper.channel))
-            .map(|c| c.pwm_hz)
             .ok_or(LadderRejected::NoControlState)?;
         let values = req
             .ladder
             .values
             .iter()
-            .map(|&v| to_raw(axis, v, pwm_hz))
+            .map(|&v| to_raw(v))
             .collect::<Result<Vec<_>, _>>()?;
         let ladder = s.next_ladder.fetch_add(1, Ordering::Relaxed);
         let repeats = req.ladder.repeats as usize;
@@ -935,7 +934,7 @@ impl<M: MoonrakerApi + 'static> Engine<M> {
             let raw = values[value].raw;
             match axis {
                 LadderAxis::VelocityP => run.gains.velocity_p = raw,
-                LadderAxis::VelocityICornerHz => run.gains.velocity_i = raw,
+                LadderAxis::VelocityI => run.gains.velocity_i = raw,
                 LadderAxis::PositionP => run.gains.position_p = raw,
             }
             run.ladder_value = Some(values[value].shown);

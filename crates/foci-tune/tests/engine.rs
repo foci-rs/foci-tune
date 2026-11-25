@@ -1,7 +1,6 @@
 mod fake_moonraker;
 mod rig;
 
-use std::f64::consts::TAU;
 use std::time::{Duration, Instant};
 
 use foci_tune::engine::{
@@ -1286,19 +1285,18 @@ async fn a_typed_value_outside_the_gain_range_rejects_the_ladder() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_corner_ladder_converts_with_the_baseline_pwm() {
+async fn a_velocity_i_ladder_writes_the_typed_raw_value() {
     let rig = rig().await;
 
     let ids = rig
         .engine
-        .submit_ladder(rig.ladder(tracking(), "velocity_i_corner_hz", &[75.0], 1))
+        .submit_ladder(rig.ladder(tracking(), "velocity_i", &[618.0], 1))
         .await
         .unwrap();
     let run = rig.finish(&ids[0]).await;
 
-    let raw = (75.0 * TAU * 65536.0 / f64::from(PWM_HZ)).round() as i32;
-    assert_eq!(run.request.gains.velocity_i, raw);
-    assert_eq!(run.request.ladder_value, Some(75.0));
+    assert_eq!(run.request.gains.velocity_i, 618);
+    assert_eq!(run.request.ladder_value, Some(618.0));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

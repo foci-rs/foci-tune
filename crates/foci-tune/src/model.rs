@@ -166,9 +166,9 @@ pub struct Lock {
 /// A ladder definition: one axis varied over a value list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LadderDef {
-    /// Axis name: `velocity_p`, `velocity_i_corner_hz` or `position_p`.
+    /// Axis name: `velocity_p`, `velocity_i` or `position_p`.
     pub axis: String,
-    /// Values in the axis' display unit.
+    /// Raw values to write.
     pub values: Vec<f64>,
     /// Repeats per value.
     pub repeats: u32,

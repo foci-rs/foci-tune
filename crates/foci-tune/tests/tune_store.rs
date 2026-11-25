@@ -57,7 +57,6 @@ fn tune(stepper: &str, state: TuneState) -> Tune {
             lower_k: -3,
             upper_k: 3,
             octave_divisions: 3,
-            pwm_hz: 50_000,
             base: (
                 Gains {
                     velocity_p: 1500,

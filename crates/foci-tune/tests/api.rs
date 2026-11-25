@@ -390,7 +390,7 @@ async fn the_config_block_renders_the_run_values_with_units() {
         reply.text(),
         "[foci stepper_x]\n\
          pid_velocity_p: 841      # 3.285 Q8.8\n\
-         pid_velocity_i: 618      # 75.0 Hz corner at 50 kHz PWM\n\
+         pid_velocity_i: 618\n\
          pid_position_p: 141      # 0.551 Q8.8\n\
          pid_position_i: 0\n\
          velocity_filter_hz: 0\n\

@@ -4,7 +4,7 @@ use foci_tune_analysis::ladder::{
 };
 
 fn raws(axis: LadderAxis, current: i32) -> Vec<i32> {
-    default_values(axis, current, 50_000)
+    default_values(axis, current)
         .iter()
         .map(|v| v.raw)
         .collect()
@@ -25,34 +25,28 @@ fn velocity_p_defaults_omit_values_above_the_maximum() {
 }
 
 #[test]
-fn corner_defaults_convert_through_pwm_rate() {
-    let shown: Vec<f64> = default_values(LadderAxis::VelocityICornerHz, 0, 50_000)
-        .iter()
-        .map(|v| v.shown)
-        .collect();
-    assert_eq!(shown, vec![25.0, 50.0, 75.0, 100.0]);
+fn velocity_i_defaults_are_raw_values_independent_of_the_pwm_rate() {
+    assert_eq!(raws(LadderAxis::VelocityI, 0), vec![200, 400, 600, 800]);
+    assert_eq!(raws(LadderAxis::VelocityI, 9999), vec![200, 400, 600, 800]);
 }
 
 #[test]
-fn corner_75_hz_at_50_khz_is_618() {
-    let v = to_raw(LadderAxis::VelocityICornerHz, 75.0, 50_000).unwrap();
-    assert_eq!(v.raw, 618);
-    assert_eq!(v.shown, 75.0);
+fn the_retired_corner_axis_name_still_reads_from_saved_sessions() {
+    let old: LadderAxis = serde_json::from_str("\"VelocityICornerHz\"").unwrap();
+    assert_eq!(old, LadderAxis::VelocityI);
+    assert_eq!(serde_json::to_string(&old).unwrap(), "\"VelocityI\"");
 }
 
 #[test]
 fn typed_values_outside_the_range_are_rejected_with_the_value() {
-    let hi = to_raw(LadderAxis::VelocityICornerHz, 5000.0, 50_000).unwrap_err();
+    let hi = to_raw(50_000.0).unwrap_err();
     let LadderError::OutOfRange { shown, raw } = hi;
-    assert_eq!(shown, 5000.0);
+    assert_eq!(shown, 50_000.0);
     assert!(raw > PID_GAIN_MAX_RAW);
-    assert!(to_raw(LadderAxis::PositionP, -1.0, 50_000).is_err());
-    assert!(to_raw(LadderAxis::VelocityP, f64::NAN, 50_000).is_err());
-    assert_eq!(
-        to_raw(LadderAxis::VelocityP, 32_767.0, 50_000).unwrap().raw,
-        PID_GAIN_MAX_RAW
-    );
-    assert!(to_raw(LadderAxis::VelocityP, 32_768.0, 50_000).is_err());
+    assert!(to_raw(-1.0).is_err());
+    assert!(to_raw(f64::NAN).is_err());
+    assert_eq!(to_raw(32_767.0).unwrap().raw, PID_GAIN_MAX_RAW);
+    assert!(to_raw(32_768.0).is_err());
 }
 
 #[test]
