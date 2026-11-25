@@ -43,7 +43,6 @@ pub fn render(stepper: &str, gains: &Gains, filters: &Filters) -> String {
     out
 }
 
-/// The block for the gains and filters a run wrote.
 pub fn for_run(run: &Run) -> String {
     render(
         &run.request.stepper,

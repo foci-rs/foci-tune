@@ -132,7 +132,7 @@ export function NextStepCard({
   onForm: (form: PrepareForm) => void;
 }) {
   const set = (patch: Partial<PrepareForm>) => onForm({ ...form, ...patch });
-  const seedShown = state.seed === null ? 0 : state.seed;
+  const seedShown = state.seed ?? 0;
   return (
     <Card label={`${axisTitle(axis)} sweep`}>
       <div className="flex flex-wrap items-end gap-3">

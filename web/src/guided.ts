@@ -653,23 +653,22 @@ export function previewLadder(
   upper: number,
   divisions = 3,
 ): LadderPreview | { problem: string } {
-  const toRaw = (shown: number) => Math.round(shown);
   const writable = (shown: number, raw: number) => Number.isFinite(shown) && raw >= 0 && raw <= PID_GAIN_MAX_RAW;
   let seedRaw: number;
   if (seed === 0) {
     if (axis !== "VelocityI") return { problem: "The seed can't be zero. Use a value above zero, or the live value." };
     seedRaw = 0;
   } else {
-    seedRaw = toRaw(seed);
+    seedRaw = Math.round(seed);
     if (!writable(seed, seedRaw)) return { problem: `${seed} is outside what the stepper accepts.` };
     if (seedRaw === 0)
       return { problem: "The seed is too small: it rounds to zero when written to the stepper. Use a larger value." };
   }
   const base = seedRaw === 0 ? SEED_VELOCITY_I_RAW : seedRaw;
-  const preview: LadderPreview = { seedRaw: toRaw(base), gains: [], left: [] };
+  const preview: LadderPreview = { seedRaw: Math.round(base), gains: [], left: [] };
   for (let step = lower; step <= upper; step += 1) {
     const shown = base * 2 ** (step / divisions);
-    const raw = toRaw(shown);
+    const raw = Math.round(shown);
     if (!writable(shown, raw)) {
       preview.left.push({ step, shown, reason: "is outside what the stepper accepts" });
     } else if (raw === 0) {
