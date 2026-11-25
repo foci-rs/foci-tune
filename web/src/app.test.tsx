@@ -417,8 +417,8 @@ test("the manual tune page lays out Test, Pattern, Gains, Filters and Ladder abo
       board({
         serial: "AAA",
         channels: [
-          { channel: 0, control, velocity_i_corner_hz: 3, quantum_units: 16 },
-          { channel: 1, control, velocity_i_corner_hz: 3, quantum_units: 16 },
+          { channel: 0, control, velocity_i: 3, quantum_units: 16 },
+          { channel: 1, control, velocity_i: 3, quantum_units: 16 },
         ] as never,
       }),
     ],
@@ -481,8 +481,8 @@ test("a custom path off the isolating diagonal is flagged and blocks Run", async
       board({
         serial: "AAA",
         channels: [
-          { channel: 0, control, velocity_i_corner_hz: 3, quantum_units: 16 },
-          { channel: 1, control, velocity_i_corner_hz: 3, quantum_units: 16 },
+          { channel: 0, control, velocity_i: 3, quantum_units: 16 },
+          { channel: 1, control, velocity_i: 3, quantum_units: 16 },
         ] as never,
       }),
     ],
@@ -538,8 +538,8 @@ test("pressing Run switches to the Run step at once, with no flash of warning an
       board({
         serial: "AAA",
         channels: [
-          { channel: 0, control, velocity_i_corner_hz: 3, quantum_units: 16 },
-          { channel: 1, control, velocity_i_corner_hz: 3, quantum_units: 16 },
+          { channel: 0, control, velocity_i: 3, quantum_units: 16 },
+          { channel: 1, control, velocity_i: 3, quantum_units: 16 },
         ] as never,
       }),
     ],
@@ -607,8 +607,8 @@ function stepperPage(over: Partial<PrinterView> = {}) {
       board({
         serial: "AAA",
         channels: [
-          { channel: 0, control, velocity_i_corner_hz: 3, quantum_units: 16 },
-          { channel: 1, control, velocity_i_corner_hz: 3, quantum_units: 16 },
+          { channel: 0, control, velocity_i: 3, quantum_units: 16 },
+          { channel: 1, control, velocity_i: 3, quantum_units: 16 },
         ] as never,
       }),
     ],

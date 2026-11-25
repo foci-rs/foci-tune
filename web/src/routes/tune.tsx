@@ -236,7 +236,6 @@ function Workbench({ printer }: { printer: PrinterView }) {
   );
   const stepper = printer.steppers.find((s) => s.name === stepperName);
   const channel = channelOf(printer, stepper);
-  const pwmHz = channel !== undefined && channel.control.pwm_hz > 0 ? channel.control.pwm_hz : null;
 
   const [params, setParams] = useStored("params", () => DEFAULT_PARAMETERS);
   const [type, setType] = useStored<"type">("type", () => "probe");
@@ -447,17 +446,14 @@ function Workbench({ printer }: { printer: PrinterView }) {
 
   const ladderBuilt = (() => {
     const base = runBody();
-    return ladderOn && base !== null ? buildLadderRequest(base, ladder, pwmHz) : null;
+    return ladderOn && base !== null ? buildLadderRequest(base, ladder) : null;
   })();
-  const defaultsForAxis = (axis: LadderAxis): number[] =>
-    gains === null || (pwmHz === null && axis === "velocity_i_corner_hz")
-      ? []
-      : defaultLadderValues(axis, gains, pwmHz ?? 0);
+  const defaultsForAxis = (axis: LadderAxis): number[] => (gains === null ? [] : defaultLadderValues(axis, gains));
   const toggleSweep = (on: boolean) => {
     setLadderOn(on);
     if (on && ladder.text.trim() === "") setLadder({ ...ladder, text: defaultsForAxis(ladder.axis).join(", ") });
   };
-  const sweepErrors = ladderFieldErrors(ladder, pwmHz, type === "probe");
+  const sweepErrors = ladderFieldErrors(ladder, type === "probe");
   const sweepInvalid = ladderOn && (sweepErrors.values ?? sweepErrors.runs ?? sweepErrors.thresholds) !== null;
   if (sweepInvalid) blocked.push("Gain sweep: fix the highlighted fields");
   else if (ladderBuilt !== null && !ladderBuilt.ok) blocked.push(ladderBuilt.error);
@@ -576,7 +572,6 @@ function Workbench({ printer }: { printer: PrinterView }) {
               gains={gains}
               positionI={view?.session != null ? view.session.gains.position_i : (channel?.control.position_i ?? 0)}
               live={channel?.control}
-              pwmHz={pwmHz}
               disabled={busy}
               sweptAxis={ladderOn ? ladder.axis : null}
               canLoadLive={channel !== undefined}

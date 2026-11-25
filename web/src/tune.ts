@@ -16,7 +16,6 @@ import type {
   SessionView,
   StepperView,
 } from "./api";
-import { velocityIRaw } from "./units";
 
 export type RunType = RunSetup["type"];
 export type Setup = { stepper: string; pattern: Pattern } & RunSetup;
@@ -196,10 +195,6 @@ export function formatNumber(value: number | null | undefined, digits = 2): stri
   return value === null || value === undefined || !Number.isFinite(value) ? "n/a" : value.toFixed(digits);
 }
 
-export function axisToRaw(axis: LadderAxis, shown: number, pwmHz: number): number {
-  return axis === "velocity_i_corner_hz" ? velocityIRaw(shown, pwmHz) : Math.round(shown);
-}
-
 export interface LadderInput {
   axis: LadderAxis;
   text: string;
@@ -216,9 +211,8 @@ export interface LadderFieldErrors {
   thresholds: string | null;
 }
 
-export function ladderFieldErrors(input: LadderInput, pwmHz: number | null, probe: boolean): LadderFieldErrors {
+export function ladderFieldErrors(input: LadderInput, probe: boolean): LadderFieldErrors {
   const errors: LadderFieldErrors = { values: null, runs: null, thresholds: null };
-  const hz = input.axis === "velocity_i_corner_hz";
   const parts = input.text
     .split(",")
     .map((p) => p.trim())
@@ -239,16 +233,11 @@ export function ladderFieldErrors(input: LadderInput, pwmHz: number | null, prob
   if (errors.values === null && values.length > MAX_LADDER_VALUES) {
     errors.values = `Use at most ${MAX_LADDER_VALUES} values.`;
   }
-  if (errors.values === null && hz && (pwmHz === null || pwmHz <= 0)) {
-    errors.values = "The PWM frequency is unknown, so values in Hz cannot be converted.";
-  }
   if (errors.values === null) {
     for (const v of values) {
-      const raw = axisToRaw(input.axis, v, pwmHz ?? 0);
+      const raw = Math.round(v);
       if (raw < 0 || raw > PID_GAIN_MAX_RAW) {
-        errors.values = hz
-          ? `${v} Hz is outside the allowed range: it converts to raw ${raw}, and the limit is ${PID_GAIN_MAX_RAW}.`
-          : `${v} is outside the allowed range of 0 to ${PID_GAIN_MAX_RAW} (raw).`;
+        errors.values = `${v} is outside the allowed range of 0 to ${PID_GAIN_MAX_RAW} (raw).`;
         break;
       }
     }
@@ -265,7 +254,7 @@ export function ladderFieldErrors(input: LadderInput, pwmHz: number | null, prob
 }
 
 /** The ladder request, checked the way the engine checks it so a refusal shows before posting. */
-export function buildLadderRequest(base: RunBody, input: LadderInput, pwmHz: number | null): Built<LadderRequestBody> {
+export function buildLadderRequest(base: RunBody, input: LadderInput): Built<LadderRequestBody> {
   const { session: _session, ...fixed } = base;
   const parsed = parseLadderList(input.text);
   if (!parsed.ok) return parsed;
@@ -286,13 +275,10 @@ export function buildLadderRequest(base: RunBody, input: LadderInput, pwmHz: num
       error: `a ladder queues at most ${MAX_LADDER_RUNS} runs; this one would queue ${runs}`,
     };
   }
-  if (input.axis === "velocity_i_corner_hz" && (pwmHz === null || pwmHz <= 0)) {
-    return { ok: false, error: "the PWM frequency is unknown, so a corner cannot be converted" };
-  }
   for (const v of values) {
-    const raw = axisToRaw(input.axis, v, pwmHz ?? 0);
+    const raw = Math.round(v);
     if (raw < 0 || raw > PID_GAIN_MAX_RAW) {
-      return { ok: false, error: `${v} converts to raw ${raw}, outside 0..=${PID_GAIN_MAX_RAW}` };
+      return { ok: false, error: `${v} rounds to raw ${raw}, outside 0..=${PID_GAIN_MAX_RAW}` };
     }
   }
   if (!Number.isFinite(input.floor) || !Number.isFinite(input.marginal)) {
@@ -315,17 +301,16 @@ export function buildLadderRequest(base: RunBody, input: LadderInput, pwmHz: num
  * Default rungs from the current gains; the current value itself and out-of-range rungs are
  * left out.
  */
-export function defaultLadderValues(axis: LadderAxis, gains: OuterGains, pwmHz: number): number[] {
+export function defaultLadderValues(axis: LadderAxis, gains: OuterGains): number[] {
   const steps = [0, 1, 2, 3, 4, 5];
   const shown =
     axis === "velocity_p"
       ? [-2, -1, 1, 2, 3, 4].map((k) => gains.velocity_p + 100 * k)
       : axis === "position_p"
         ? steps.map((k) => gains.position_p - 20 + 20 * k)
-        : [25, 50, 75, 100];
-  if (axis === "velocity_i_corner_hz" && pwmHz <= 0) return [];
+        : [200, 400, 600, 800];
   return shown.filter((v) => {
-    const raw = axisToRaw(axis, v, pwmHz);
+    const raw = Math.round(v);
     return raw >= 0 && raw <= PID_GAIN_MAX_RAW;
   });
 }

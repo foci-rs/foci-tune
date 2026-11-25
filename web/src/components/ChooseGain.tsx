@@ -1,6 +1,5 @@
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
-import type { TuneAxis } from "@/api";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,22 +21,18 @@ import { manualProblem } from "@/guided";
 import { NumberField } from "./ui";
 
 export function ChooseGain({
-  axis,
   accept,
   initial,
   gains,
-  pwmHz,
   busy,
   onAccept,
   onPick,
   onManual,
 }: {
-  axis: TuneAxis;
   /** The recommended gain as shown on the button; null when there is no recommendation. */
   accept: string | null;
   initial: number | null;
   gains: { index: number; label: string }[];
-  pwmHz: number;
   busy: boolean;
   onAccept: () => void;
   onPick: (index: number) => void;
@@ -45,7 +40,7 @@ export function ChooseGain({
 }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(initial ?? 0);
-  const problem = manualProblem(axis, value, pwmHz);
+  const problem = manualProblem(value);
   return (
     <>
       <div className="inline-flex rounded-md shadow-xs">

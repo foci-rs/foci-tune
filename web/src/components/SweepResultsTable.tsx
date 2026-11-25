@@ -1,23 +1,10 @@
-import type { TuneAxis } from "@/api";
 import type { RungView } from "@/guided";
 import { cn } from "@/lib/utils";
-import { cornerText } from "@/units";
 import { Explained } from "./Explained";
 
 const fmt = (n: number | null, digits = 3) => (n === null ? "-" : n.toFixed(digits));
 
-export function SweepResultsTable({
-  axis,
-  label,
-  rows,
-  speeds,
-}: {
-  axis: TuneAxis;
-  label: string;
-  rows: RungView[];
-  speeds: number[];
-}) {
-  const corner = axis === "VelocityICornerHz";
+export function SweepResultsTable({ label, rows, speeds }: { label: string; rows: RungView[]; speeds: number[] }) {
   return (
     <div className="overflow-x-auto">
       <table aria-label={`${label} results`} className="w-full text-left text-sm">
@@ -60,7 +47,7 @@ export function SweepResultsTable({
               )}
             >
               <td className="pr-4 text-muted-foreground">{r.index + 1}</td>
-              <td className="pr-4">{corner ? cornerText(r.shown, r.raw) : r.raw}</td>
+              <td className="pr-4">{r.raw}</td>
               <td className="pr-4 font-sans">
                 {r.detail === null ? r.verdict : <Explained tip={r.detail}>{r.verdict}</Explained>}
               </td>

@@ -36,7 +36,6 @@ const control = {
 const channel = (over: Partial<ChannelView> = {}): ChannelView => ({
   channel: 0,
   control,
-  velocity_i_corner_hz: 3.2,
   quantum_units: 16.384,
   ...over,
 });
@@ -67,7 +66,6 @@ test("the card shows gains, filters, feedforward and drive values in friendly un
   const gains = within(card).getByRole("table", { name: "Gains" });
   expect(within(gains).getByRole("row", { name: /Velocity/ })).toHaveTextContent("841");
   expect(within(gains).getByRole("row", { name: /Velocity/ })).toHaveTextContent("412");
-  expect(card).toHaveTextContent("3.20 Hz");
   expect(card).toHaveTextContent("Velocity200 Hz");
   expect(card).toHaveTextContent("50.0 %");
   expect(card).toHaveTextContent("2.50 A");

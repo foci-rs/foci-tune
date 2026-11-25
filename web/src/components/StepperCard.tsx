@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { titleCase } from "@/mcu";
-import { cornerHz, formatAmps, formatHz, pGain, quantumUm, voltageLimitPercent } from "@/units";
+import { formatAmps, pGain, quantumUm, voltageLimitPercent } from "@/units";
 import { Card, Field } from "./ui";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -39,7 +39,6 @@ function GainRow({ label, p, i, pSub, iSub }: { label: string; p: number; i: num
 
 function Controls({ stepper, channel }: { stepper: StepperView; channel: ChannelView }) {
   const c = channel.control;
-  const corner = channel.velocity_i_corner_hz ?? cornerHz(c.velocity_i, c.pwm_hz);
   return (
     <>
       <table aria-label="Gains" className="w-full font-mono text-sm">
@@ -53,13 +52,7 @@ function Controls({ stepper, channel }: { stepper: StepperView; channel: Channel
         <tbody>
           <GainRow label="Torque" p={c.torque_p} i={c.torque_i} />
           <GainRow label="Flux" p={c.flux_p} i={c.flux_i} />
-          <GainRow
-            label="Velocity"
-            p={c.velocity_p}
-            pSub={pGain(c.velocity_p)}
-            i={c.velocity_i}
-            iSub={corner === null ? undefined : formatHz(corner, 2)}
-          />
+          <GainRow label="Velocity" p={c.velocity_p} pSub={pGain(c.velocity_p)} i={c.velocity_i} />
           <GainRow label="Position" p={c.position_p} pSub={pGain(c.position_p)} i={c.position_i} />
         </tbody>
       </table>

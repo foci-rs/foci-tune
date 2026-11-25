@@ -151,7 +151,7 @@ test("the sweep card is one line while off and shows its setup when on", () => {
   expect(screen.getByText("Runs per value")).toBeInTheDocument();
 });
 
-test("the gain dropdown has no units, and the values input shows the unit of the chosen gain", () => {
+test("the gain dropdown has no units, and the values input shows raw as the unit", () => {
   const { rerender } = render(sweepCard());
   const card = screen.getByRole("region", { name: "Gain sweep" });
   expect(within(card).getByRole("textbox", { name: "Velocity P sweep values" })).toBeInTheDocument();
@@ -160,8 +160,8 @@ test("the gain dropdown has no units, and the values input shows the unit of the
   expect(screen.getByRole("option", { name: "Velocity I" })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: /\(Hz\)|\(raw\)/ })).toBeNull();
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
-  rerender(sweepCard({ ladder: { ...ladder, axis: "velocity_i_corner_hz" } }));
-  expect(within(screen.getByRole("region", { name: "Gain sweep" })).getByText("Hz")).toBeInTheDocument();
+  rerender(sweepCard({ ladder: { ...ladder, axis: "velocity_i" } }));
+  expect(within(screen.getByRole("region", { name: "Gain sweep" })).getByText("raw")).toBeInTheDocument();
 });
 
 test("choosing another gain fills in that gain's default values", () => {

@@ -9,7 +9,6 @@ import {
   type GainRow,
   type RunType,
 } from "./tune";
-import { cornerHz } from "./units";
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -55,10 +54,7 @@ const FILTER_LABELS: [keyof GainRow, string][] = [
   ["position_hz", "Position"],
 ];
 
-export function settingText(key: keyof GainRow, row: GainRow, pwmHz: number | null): string {
-  if (key === "velocity_i") {
-    return pwmHz === null ? String(row.velocity_i) : `${formatNumber(cornerHz(row.velocity_i, pwmHz), 1)} Hz`;
-  }
+export function settingText(key: keyof GainRow, row: GainRow): string {
   return key.endsWith("_hz") ? `${row[key]} Hz` : String(row[key]);
 }
 
@@ -69,7 +65,6 @@ export function settingText(key: keyof GainRow, row: GainRow, pwmHz: number | nu
  */
 export function settingsLines(
   rows: GainRow[],
-  pwmHz: number | null,
   shown: (keyof GainRow)[] = [],
 ): { gains: string | null; filters: string | null; varying: (keyof GainRow)[] } {
   if (rows.length === 0) return { gains: null, filters: null, varying: [] };
@@ -77,7 +72,7 @@ export function settingsLines(
   const line = (title: string, items: [keyof GainRow, string][]) => {
     const parts = items
       .filter(([key]) => constant(key) && !shown.includes(key))
-      .map(([key, label]) => `${label} ${settingText(key, rows[0], pwmHz)}`);
+      .map(([key, label]) => `${label} ${settingText(key, rows[0])}`);
     return parts.length === 0 ? null : `${title}: ${parts.join(" · ")}`;
   };
   return {

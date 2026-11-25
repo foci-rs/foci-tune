@@ -13,16 +13,7 @@ function choose(over: Partial<Parameters<typeof ChooseGain>[0]> = {}) {
   const handlers = { onAccept: vi.fn(), onPick: vi.fn(), onManual: vi.fn() };
   render(
     <TooltipProvider>
-      <ChooseGain
-        axis="VelocityP"
-        accept="530"
-        initial={530}
-        gains={gains}
-        pwmHz={50000}
-        busy={false}
-        {...handlers}
-        {...over}
-      />
+      <ChooseGain accept="530" initial={530} gains={gains} busy={false} {...handlers} {...over} />
     </TooltipProvider>,
   );
   return handlers;

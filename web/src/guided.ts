@@ -1,6 +1,5 @@
 import { ApiRequestError } from "./api";
 import { failureMessage } from "./failure";
-import { cornerHz, cornerText, velocityIRaw } from "./units";
 import type {
   Halt,
   PrinterView,
@@ -137,20 +136,16 @@ export interface StepSummary {
   driftLines: string[];
 }
 
-export function gainText(rung: TuneStep["rungs"][number] | undefined, axis: TuneAxis): string {
+export function gainText(rung: TuneStep["rungs"][number] | undefined): string {
   if (rung === undefined) return "-";
-  return axis === "VelocityICornerHz" ? cornerText(rung.shown, rung.raw) : String(Math.round(rung.shown));
+  return String(Math.round(rung.shown));
 }
 
-/** A corner in Hz with its raw value, or the Hz alone while the PWM frequency is unknown. */
-const cornerAt = (hz: number, pwmHz: number): string =>
-  pwmHz > 0 ? cornerText(hz, velocityIRaw(hz, pwmHz)) : `${hz.toFixed(1)} Hz`;
-
 const gainAt = (step: TuneStep, index: number): string =>
-  step.rungs[index] === undefined ? `${index + 1}` : gainText(step.rungs[index], step.axis);
+  step.rungs[index] === undefined ? `${index + 1}` : gainText(step.rungs[index]);
 
-export function noteText(note: RungNote, axis: TuneAxis = "VelocityP"): string {
-  const gain = (shown: number) => (axis === "VelocityICornerHz" ? `${shown.toFixed(1)} Hz` : String(Math.round(shown)));
+export function noteText(note: RungNote): string {
+  const gain = (shown: number) => String(Math.round(shown));
   if ("OutOfRange" in note)
     return `Gain ${gain(note.OutOfRange)} was left out: it is outside what the stepper accepts.`;
   if ("RoundedToZero" in note) return `Gain ${gain(note.RoundedToZero)} was left out: it rounds to zero.`;
@@ -184,7 +179,7 @@ export function stepSummary(tune: Tune, step: number): StepSummary {
     s.paused !== null ? [s.paused.rung, s.paused.reason] : (assessment?.pause ?? null);
   return {
     axis: s.axis,
-    notes: s.notes.map((n) => noteText(n, s.axis)),
+    notes: s.notes.map((n) => noteText(n)),
     recommendation,
     extend: assessment === null ? null : (s.recommendation?.extend ?? null),
     halt: halt === null ? null : `The sweep stopped at gain ${gainAt(s, halt[0])}: ${haltText(halt[1])}.`,
@@ -399,7 +394,7 @@ export function expectedDurationSeconds(tunes: Tune[], runCount: number): number
 
 const AXIS_LABEL: Record<TuneAxis, string> = {
   VelocityP: "Velocity P",
-  VelocityICornerHz: "Velocity I corner (Hz)",
+  VelocityI: "Velocity I",
   PositionP: "Position P",
 };
 
@@ -425,7 +420,7 @@ export function durationText(seconds: number | null): string {
   return minutes < 1 ? `${Math.round(seconds)} s` : `about ${minutes} min`;
 }
 
-const AXIS_ORDER: TuneAxis[] = ["VelocityP", "VelocityICornerHz", "PositionP"];
+const AXIS_ORDER: TuneAxis[] = ["VelocityP", "VelocityI", "PositionP"];
 
 /** The axis the next prepared step tunes; null once all three have a step. */
 export function nextAxis(tune: Tune): TuneAxis | null {
@@ -496,7 +491,7 @@ export function nextGuidedStep(shown: GuidedStepId, followed: GuidedStepId): Gui
 
 const AXIS_STEP: Record<TuneAxis, GuidedStepId> = {
   VelocityP: "velocity-p",
-  VelocityICornerHz: "velocity-i",
+  VelocityI: "velocity-i",
   PositionP: "position-p",
 };
 
@@ -538,20 +533,15 @@ export const stepPercent = (divisions: number): number => Math.round((2 ** (1 / 
 export interface PrepareState {
   /** The seed the ladder starts from; null while there is neither a typed nor a live value. */
   seed: number | null;
-  unit: string;
   preview: LadderPreview | null;
   /** Why the step cannot be prepared from this form, as a sentence; null when it can. */
   problem: string | null;
 }
 
 export function prepareState(axis: TuneAxis, form: PrepareForm, control: LiveControl | null): PrepareState {
-  const unit = axis === "VelocityICornerHz" ? "Hz" : "";
   const seed = form.seed ?? (control === null ? null : liveSeed(axis, control));
   const rangeOk = Number.isInteger(form.lower) && Number.isInteger(form.upper) && form.lower <= form.upper;
-  const built =
-    seed === null || !rangeOk
-      ? null
-      : previewLadder(axis, seed, control?.pwm_hz ?? 0, form.lower, form.upper, form.divisions);
+  const built = seed === null || !rangeOk ? null : previewLadder(axis, seed, form.lower, form.upper, form.divisions);
   const preview = built === null || "problem" in built ? null : built;
   let problem: string | null = null;
   if (form.repeats < 1 || !Number.isInteger(form.repeats))
@@ -562,7 +552,7 @@ export function prepareState(axis: TuneAxis, form: PrepareForm, control: LiveCon
   else if (preview !== null && preview.gains.length === 0) {
     problem = "None of these steps gives a gain that can be written. Change the seed or the range.";
   }
-  return { seed, unit, preview, problem };
+  return { seed, preview, problem };
 }
 
 /** Null when the stepper's board is not reporting. */
@@ -573,8 +563,8 @@ export function liveControlFor(printer: PrinterView, stepperName: string): LiveC
     .find((b) => b.serial === stepper.serial)
     ?.channels.find((c) => c.channel === stepper.channel);
   if (channel === undefined) return null;
-  const { velocity_p, velocity_i, position_p, pwm_hz } = channel.control;
-  return { velocity_p, velocity_i, position_p, pwm_hz };
+  const { velocity_p, velocity_i, position_p } = channel.control;
+  return { velocity_p, velocity_i, position_p };
 }
 
 export type GuidedAction =
@@ -622,18 +612,17 @@ export interface LiveControl {
   velocity_p: number;
   velocity_i: number;
   position_p: number;
-  pwm_hz: number;
 }
 
-/** The stepper's live value on an axis, in the unit the seed is entered in; null when unknown. */
+/** The stepper's live raw value on an axis; null when unknown. */
 export function liveSeed(axis: TuneAxis, control: LiveControl): number | null {
   switch (axis) {
     case "VelocityP":
       return control.velocity_p;
     case "PositionP":
       return control.position_p;
-    case "VelocityICornerHz":
-      return cornerHz(control.velocity_i, control.pwm_hz);
+    case "VelocityI":
+      return control.velocity_i;
   }
 }
 
@@ -650,7 +639,7 @@ export interface LadderPreview {
   left: { step: number; shown: number; reason: string }[];
 }
 
-const SEED_CORNER_HZ = 50;
+const SEED_VELOCITY_I_RAW = 400;
 
 /**
  * The gains a ladder will try, as the service works them out: the seed times 2^(step/3), rounded
@@ -660,18 +649,15 @@ const SEED_CORNER_HZ = 50;
 export function previewLadder(
   axis: TuneAxis,
   seed: number,
-  pwmHz: number,
   lower: number,
   upper: number,
   divisions = 3,
 ): LadderPreview | { problem: string } {
-  const corner = axis === "VelocityICornerHz";
-  if (corner && !(pwmHz > 0)) return { problem: "The PWM frequency is unknown, so a corner can't be converted." };
-  const toRaw = (shown: number) => (corner ? velocityIRaw(shown, pwmHz) : Math.round(shown));
+  const toRaw = (shown: number) => Math.round(shown);
   const writable = (shown: number, raw: number) => Number.isFinite(shown) && raw >= 0 && raw <= PID_GAIN_MAX_RAW;
   let seedRaw: number;
   if (seed === 0) {
-    if (!corner) return { problem: "The seed can't be zero. Use a value above zero, or the live value." };
+    if (axis !== "VelocityI") return { problem: "The seed can't be zero. Use a value above zero, or the live value." };
     seedRaw = 0;
   } else {
     seedRaw = toRaw(seed);
@@ -679,7 +665,7 @@ export function previewLadder(
     if (seedRaw === 0)
       return { problem: "The seed is too small: it rounds to zero when written to the stepper. Use a larger value." };
   }
-  const base = corner ? (seedRaw === 0 ? SEED_CORNER_HZ : (cornerHz(seedRaw, pwmHz) as number)) : seedRaw;
+  const base = seedRaw === 0 ? SEED_VELOCITY_I_RAW : seedRaw;
   const preview: LadderPreview = { seedRaw: toRaw(base), gains: [], left: [] };
   for (let step = lower; step <= upper; step += 1) {
     const shown = base * 2 ** (step / divisions);
@@ -701,26 +687,13 @@ export function previewLadder(
 export const axisTitle = (axis: TuneAxis): string => GUIDED_STEPS.find((s) => s.id === AXIS_STEP[axis])?.label ?? axis;
 
 export function stepSentence(step: TuneStep): string {
-  const corner = step.axis === "VelocityICornerHz";
-  const gain = (shown: number, raw: number) => (corner ? cornerText(shown, raw) : String(raw));
   const first = step.rungs[0];
   const last = step.rungs[step.rungs.length - 1];
   const times = step.repeats === 1 ? "once" : `${step.repeats} times`;
   if (first === undefined || last === undefined) return "No gains to test.";
-  if (step.rungs.length === 1) return `1 gain, ${gain(first.shown, first.raw)}, tested ${times}.`;
-  const start = corner
-    ? step.seed_raw === 0
-      ? SEED_CORNER_HZ
-      : (cornerHz(step.seed_raw, step.pwm_hz) ?? SEED_CORNER_HZ)
-    : step.seed_raw;
-  const startText = corner
-    ? step.seed_raw === 0 || cornerHz(step.seed_raw, step.pwm_hz) === null
-      ? cornerAt(start, step.pwm_hz)
-      : cornerText(start, step.seed_raw)
-    : String(start);
-  const from = gain(first.shown, first.raw);
-  const to = gain(last.shown, last.raw);
-  return `${step.rungs.length} gains from ${from} to ${to}, around the starting gain of ${startText}, each tested ${times}.`;
+  if (step.rungs.length === 1) return `1 gain, ${first.raw}, tested ${times}.`;
+  const start = step.seed_raw === 0 ? SEED_VELOCITY_I_RAW : step.seed_raw;
+  return `${step.rungs.length} gains from ${first.raw} to ${last.raw}, around the starting gain of ${start}, each tested ${times}.`;
 }
 
 /**
@@ -735,9 +708,8 @@ export function plannedRuns(preview: LadderPreview, repeats: number, speedCount:
 }
 
 export function formFromStep(step: TuneStep, live: number | null): PrepareForm {
-  const corner = step.axis === "VelocityICornerHz";
-  const seed = corner ? (step.seed_raw === 0 ? 0 : (cornerHz(step.seed_raw, step.pwm_hz) ?? 0)) : step.seed_raw;
-  const isLive = live !== null && Math.abs(live - seed) < (corner ? 0.05 : 0.5);
+  const seed = step.seed_raw;
+  const isLive = live !== null && Math.abs(live - seed) < 0.5;
   return {
     seed: isLive ? null : seed,
     repeats: step.repeats,
@@ -785,8 +757,7 @@ export function acceptGain(tune: Tune, index: number): string | null {
   const step = tune.steps[index];
   const choice = step.recommendation?.choice;
   if (choice === undefined) return null;
-  const text = (shown: number) =>
-    step.axis === "VelocityICornerHz" ? cornerAt(shown, step.pwm_hz) : String(Math.round(shown));
+  const text = (shown: number) => String(Math.round(shown));
   if ("Measured" in choice) return gainAt(step, choice.Measured.rung);
   if ("Interpolated" in choice) return text(choice.Interpolated.shown);
   return null;
@@ -797,12 +768,10 @@ export function measuredGains(tune: Tune, index: number): { index: number; label
   return measuredRows(tune, index).map((r) => ({ index: r.index, label: gainAt(step, r.index) }));
 }
 
-export function manualProblem(axis: TuneAxis, value: number, pwmHz: number): string | null {
+export function manualProblem(value: number): string | null {
   if (!Number.isFinite(value)) return "Enter a number.";
   if (!(value > 0)) return "The gain must be above zero.";
-  const corner = axis === "VelocityICornerHz";
-  if (corner && !(pwmHz > 0)) return "The PWM frequency is unknown, so a corner can't be converted.";
-  const raw = corner ? velocityIRaw(value, pwmHz) : Math.round(value);
+  const raw = Math.round(value);
   if (raw < 1 || raw > PID_GAIN_MAX_RAW) return "That gain is outside what the stepper accepts.";
   return null;
 }
@@ -820,16 +789,11 @@ export function extensionOffer(tune: Tune, index: number): ExtensionOffer | null
   const extend = stepSummary(tune, index).extend;
   const best = step.assessment?.best;
   if (extend === null || best === null || best === undefined) return null;
-  const corner = step.axis === "VelocityICornerHz";
-  const base = corner
-    ? step.seed_raw === 0
-      ? SEED_CORNER_HZ
-      : (cornerHz(step.seed_raw, step.pwm_hz) ?? SEED_CORNER_HZ)
-    : step.seed_raw;
+  const base = step.seed_raw === 0 ? SEED_VELOCITY_I_RAW : step.seed_raw;
   const below = extend === "Below";
   const k = below ? step.lower_k - 1 : step.upper_k + 1;
   const shown = base * 2 ** (k / step.octave_divisions);
-  const gain = corner ? cornerAt(shown, step.pwm_hz) : String(Math.round(shown));
+  const gain = String(Math.round(shown));
   const runs = step.repeats * (tune.setup.speeds_mm_s.length + 2);
   return {
     direction: below ? "below" : "above",
@@ -852,7 +816,7 @@ export function changedGains(tune: Tune): Record<TuneAxis, boolean> {
   const [gains] = tune.snapshot;
   const start: Record<TuneAxis, number> = {
     VelocityP: gains.velocity_p,
-    VelocityICornerHz: gains.velocity_i,
+    VelocityI: gains.velocity_i,
     PositionP: gains.position_p,
   };
   const changed = (axis: TuneAxis) => {
@@ -861,7 +825,7 @@ export function changedGains(tune: Tune): Record<TuneAxis, boolean> {
   };
   return {
     VelocityP: changed("VelocityP"),
-    VelocityICornerHz: changed("VelocityICornerHz"),
+    VelocityI: changed("VelocityI"),
     PositionP: changed("PositionP"),
   };
 }
@@ -879,19 +843,17 @@ export function resultRows(tune: Tune, live: LiveControl | null): ResultRow[] {
   const [gains] = tune.snapshot;
   const startRaw: Record<TuneAxis, number> = {
     VelocityP: gains.velocity_p,
-    VelocityICornerHz: gains.velocity_i,
+    VelocityI: gains.velocity_i,
     PositionP: gains.position_p,
   };
   return AXIS_ORDER.map((axis) => {
     const step = tune.steps.find((s) => s.axis === axis);
-    const corner = axis === "VelocityICornerHz";
-    const beforeHz = corner && step !== undefined ? cornerHz(startRaw[axis], step.pwm_hz) : null;
-    const before = corner ? (beforeHz === null ? "-" : cornerText(beforeHz, startRaw[axis])) : String(startRaw[axis]);
+    const before = String(startRaw[axis]);
     const chosen = step?.chosen ?? null;
     if (step === undefined || chosen === null || step.chosen_shown === null) {
       return { label: axisTitle(axis), before, after: "-", change: "", active: false };
     }
-    const after = corner ? cornerText(step.chosen_shown, chosen) : String(chosen);
+    const after = String(chosen);
     let change = "changed";
     if (chosen === startRaw[axis]) change = "unchanged";
     else if (startRaw[axis] > 0) {
@@ -900,7 +862,7 @@ export function resultRows(tune: Tune, live: LiveControl | null): ResultRow[] {
     }
     const liveRaw: Record<TuneAxis, number | undefined> = {
       VelocityP: live?.velocity_p,
-      VelocityICornerHz: live?.velocity_i,
+      VelocityI: live?.velocity_i,
       PositionP: live?.position_p,
     };
     return { label: axisTitle(axis), before, after, change, active: liveRaw[axis] === chosen };

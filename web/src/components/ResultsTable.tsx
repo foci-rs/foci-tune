@@ -29,8 +29,12 @@ const ALL_KEYS: (keyof GainRow)[] = [
 
 const ALWAYS_SHOWN: (keyof GainRow)[] = ["velocity_p", "position_p"];
 
+/** Axis name in sessions saved before velocity I was entered as a raw value; its ladder values are Hz. */
+const LEGACY_CORNER_AXIS = "velocity_i_corner_hz";
+
 const SWEPT_KEY: Record<string, keyof GainRow> = {
   velocity_p: "velocity_p",
+  velocity_i: "velocity_i",
   velocity_i_corner_hz: "velocity_i",
   position_p: "position_p",
 };
@@ -50,18 +54,13 @@ export function finishedMs(entry: RunEntry): number {
   return steps.length > 0 ? steps[steps.length - 1].unix_ms : (entry.run?.created_unix_s ?? 0) * 1000;
 }
 
-export function pwmOf(run: Run): number | null {
-  const pwm = run.regime?.pwm_hz ?? run.baselines.find((b) => b.channel === run.declared_channel)?.control.pwm_hz;
-  return pwm !== undefined && pwm > 0 ? pwm : null;
-}
-
 export function time(unixMs: number): string {
   return new Date(unixMs).toLocaleTimeString([], { hour12: false });
 }
 
 export function runName(entry: RunEntry, ladderAxis: string | null): string {
   const value = entry.run?.request.ladder_value ?? null;
-  if (ladderAxis !== null && value !== null) return `${value}${ladderAxis === "velocity_i_corner_hz" ? " Hz" : ""}`;
+  if (ladderAxis !== null && value !== null) return `${value}${ladderAxis === LEGACY_CORNER_AXIS ? " Hz" : ""}`;
   return time(finishedMs(entry));
 }
 
@@ -133,9 +132,8 @@ export function ResultsTable({
   if (entries.length === 0) {
     return <p className="text-sm text-muted-foreground">No finished runs in this session yet.</p>;
   }
-  const sessionPwm = entries.map((e) => (e.run === null ? null : pwmOf(e.run))).find((p) => p !== null) ?? null;
   const ran = entries.flatMap((e) => (e.run === null || e.state === "skipped" ? [] : [e.run]));
-  const { gains, filters, varying } = settingsLines(ran.map(gainRow), sessionPwm, ALWAYS_SHOWN);
+  const { gains, filters, varying } = settingsLines(ran.map(gainRow), ALWAYS_SHOWN);
   const swept = ladderAxis === null ? null : SWEPT_KEY[ladderAxis];
   const columns = ALL_KEYS.filter((key) => key === swept || ALWAYS_SHOWN.includes(key) || varying.includes(key));
   const result = resultColumn(type);
@@ -187,7 +185,6 @@ export function ResultsTable({
               const head = headlineMetric(run, type);
               const slot = colors.get(entry.id);
               const isChecked = checked.has(entry.id);
-              const pwm = pwmOf(run) ?? sessionPwm;
               const name = runName(entry, ladderAxis);
               return (
                 <tr key={entry.id} className="border-t align-top">
@@ -210,7 +207,7 @@ export function ResultsTable({
                   <td className="py-2 pr-4 text-muted-foreground">{time(finishedMs(entry))}</td>
                   {columns.map((key) => (
                     <td key={key} className="py-2 pr-4 text-right font-mono">
-                      {key === swept ? (run.request.ladder_value === null ? "–" : name) : settingText(key, row, pwm)}
+                      {key === swept ? (run.request.ladder_value === null ? "–" : name) : settingText(key, row)}
                     </td>
                   ))}
                   <td className="py-2 pr-4 text-right font-mono" title={head.label}>

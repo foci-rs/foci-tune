@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { failureMessage } from "@/failure";
 import { useFeed } from "@/feed";
-import { cornerText } from "@/units";
 import {
   announcementOf,
   availableActions,
@@ -304,7 +303,6 @@ function TuneView({
           prepared={prepared}
           runs={runs}
           live={next !== null && liveControl !== null ? liveSeed(next, liveControl) : null}
-          liveRaw={next === "VelocityICornerHz" && liveControl !== null ? liveControl.velocity_i : null}
           onPrepare={setPrepare}
         />
       )}
@@ -352,17 +350,9 @@ function TuneView({
                 </UiButton>
               )}
               <ChooseGain
-                axis={detail.steps[last].axis}
                 accept={acceptGain(detail, last)}
-                initial={
-                  recommended === null
-                    ? null
-                    : detail.steps[last].axis === "VelocityICornerHz"
-                      ? Number(recommended.gain.toFixed(1))
-                      : Math.round(recommended.gain)
-                }
+                initial={recommended === null ? null : Math.round(recommended.gain)}
                 gains={measuredGains(detail, last)}
-                pwmHz={detail.steps[last].pwm_hz}
                 busy={frozen}
                 onAccept={() => run("choose", () => postTuneChoice(id, "recommended"))}
                 onPick={(rung) => run("choose", () => postTuneChoice(id, { rung }))}
@@ -494,7 +484,6 @@ function AxisStep({
   prepared,
   runs,
   live,
-  liveRaw,
   onPrepare,
 }: {
   tune: TuneDetail;
@@ -510,7 +499,6 @@ function AxisStep({
   prepared: PrepareState | null;
   runs: number | undefined;
   live: number | null;
-  liveRaw: number | null;
   onPrepare: (form: PrepareForm) => void;
 }) {
   const indices = tune.steps.flatMap((s, i) => (s.axis === axis ? [i] : []));
@@ -548,9 +536,7 @@ function AxisStep({
           {actions.decide && i === last && <PausePanel tune={tune} step={i} />}
         </div>
       ))}
-      {announcing && last !== null && (
-        <AnnouncedStep tune={tune} step={tune.steps[last]} live={live} liveRaw={liveRaw} />
-      )}
+      {announcing && last !== null && <AnnouncedStep tune={tune} step={tune.steps[last]} live={live} />}
       {preparing && prepared !== null && (
         <NextStepCard
           axis={axis}
@@ -558,7 +544,6 @@ function AxisStep({
           form={prepare}
           state={prepared}
           live={live}
-          liveRaw={liveRaw}
           runs={runs}
           onForm={onPrepare}
         />
@@ -571,15 +556,13 @@ function AnnouncedStep({
   tune,
   step,
   live,
-  liveRaw,
 }: {
   tune: TuneDetail;
   step: TuneDetail["steps"][number];
   live: number | null;
-  liveRaw: number | null;
 }) {
   const form = formFromStep(step, live);
-  const control = { velocity_p: 0, velocity_i: 0, position_p: 0, pwm_hz: step.pwm_hz };
+  const control = { velocity_p: 0, velocity_i: 0, position_p: 0 };
   const announcement = announcementOf(tune);
   return (
     <NextStepCard
@@ -588,7 +571,6 @@ function AnnouncedStep({
       form={form}
       state={prepareState(step.axis, form, control)}
       live={live}
-      liveRaw={liveRaw}
       onForm={() => undefined}
       runs={announcement?.runCount}
     />
@@ -645,17 +627,10 @@ function StepCard({ tune, index, extensionText }: { tune: Tune; index: number; e
   return (
     <Card label={`${axisTitle(step.axis)} sweep`}>
       <p className="mb-3 text-sm">{stepSentence(step)}</p>
-      {step.chosen_shown !== null && (
-        <p className="mb-3 text-sm">
-          Chosen gain:{" "}
-          {step.axis === "VelocityICornerHz" && step.chosen !== null
-            ? cornerText(step.chosen_shown, step.chosen)
-            : Math.round(step.chosen_shown)}
-        </p>
-      )}
+      {step.chosen_shown !== null && <p className="mb-3 text-sm">Chosen gain: {Math.round(step.chosen_shown)}</p>}
       {summary.failed !== null && <p className="mb-2 text-sm text-amber-400">Stopped: {summary.failed}</p>}
       {summary.halt !== null && <p className="mb-2 text-sm text-amber-400">{summary.halt}</p>}
-      <SweepResultsTable axis={step.axis} label={label} rows={rows} speeds={tune.setup.speeds_mm_s} />
+      <SweepResultsTable label={label} rows={rows} speeds={tune.setup.speeds_mm_s} />
       {standstillCheckNote(tune, index) !== null && (
         <p className="mt-2 text-xs text-muted-foreground">{standstillCheckNote(tune, index)}</p>
       )}

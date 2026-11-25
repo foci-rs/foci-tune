@@ -1,10 +1,9 @@
 import { RotateCcwIcon } from "lucide-react";
 import type { TuneAxis } from "@/api";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupButton } from "@/components/ui/input-group";
 import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cornerText } from "@/units";
 import {
   axisTitle,
   STEP_DIVISIONS,
@@ -49,21 +48,16 @@ function StepSelect({
   );
 }
 
-const shownLive = (live: number, liveRaw: number | null, corner: boolean) => {
-  if (!corner) return String(Math.round(live));
-  return liveRaw === null ? `${live.toFixed(1)} Hz` : cornerText(live, liveRaw);
-};
-
 const change = (step: number, divisions: number) => {
   const percent = Math.round((2 ** (step / divisions) - 1) * 100);
   return percent > 0 ? `+${percent}%` : `${percent}%`;
 };
 
-function LadderTable({ preview, corner, divisions }: { preview: LadderPreview; corner: boolean; divisions: number }) {
+function LadderTable({ preview, divisions }: { preview: LadderPreview; divisions: number }) {
   const columns = [
     ...preview.gains.map((g) => ({
       step: g.step,
-      gain: corner ? cornerText(g.shown, g.raw) : String(g.raw),
+      gain: String(g.raw),
       left: false,
     })),
     ...preview.left.map((l) => ({ step: l.step, gain: "left out", left: true })),
@@ -125,7 +119,6 @@ export function NextStepCard({
   form,
   state,
   live,
-  liveRaw,
   runs,
   onForm,
 }: {
@@ -135,14 +128,11 @@ export function NextStepCard({
   state: PrepareState;
   /** The stepper's live value on this axis, to go back to; null when it reports none. */
   live: number | null;
-  /** The stepper's live raw velocity I value when this axis is the corner, to show beside its Hz. Null otherwise. */
-  liveRaw: number | null;
   runs?: number;
   onForm: (form: PrepareForm) => void;
 }) {
-  const corner = axis === "VelocityICornerHz";
   const set = (patch: Partial<PrepareForm>) => onForm({ ...form, ...patch });
-  const seedShown = state.seed === null ? 0 : form.seed === null && corner ? Number(state.seed.toFixed(1)) : state.seed;
+  const seedShown = state.seed === null ? 0 : state.seed;
   return (
     <Card label={`${axisTitle(axis)} sweep`}>
       <div className="flex flex-wrap items-end gap-3">
@@ -151,7 +141,6 @@ export function NextStepCard({
           <InputGroup className="w-48">
             <NumberField inGroup label="Seed" value={seedShown} disabled={busy} onValue={(seed) => set({ seed })} />
             <InputGroupAddon align="inline-end">
-              {state.unit !== "" && <InputGroupText>{state.unit}</InputGroupText>}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span tabIndex={-1}>
@@ -165,9 +154,7 @@ export function NextStepCard({
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {live === null
-                    ? "No live value is available"
-                    : `Use the live value: ${shownLive(live, liveRaw, corner)}`}
+                  {live === null ? "No live value is available" : `Use the live value: ${Math.round(live)}`}
                 </TooltipContent>
               </Tooltip>
             </InputGroupAddon>
@@ -207,7 +194,7 @@ export function NextStepCard({
           onValue={(upper) => set({ upper })}
         />
       </div>
-      {state.preview !== null && <LadderTable preview={state.preview} corner={corner} divisions={form.divisions} />}
+      {state.preview !== null && <LadderTable preview={state.preview} divisions={form.divisions} />}
       {state.preview !== null && runs !== undefined && (
         <p className="mt-3 text-sm">
           <span className="text-muted-foreground">Runs:</span> {runs}

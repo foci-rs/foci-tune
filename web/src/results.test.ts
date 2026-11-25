@@ -39,36 +39,32 @@ test("the result column is named for what it measures", () => {
 
 test("values that never change move to two lines and keep their order", () => {
   const rows = [row({ velocity_i: 206 }), row({ velocity_i: 412 })];
-  const s = settingsLines(rows, 50_000);
+  const s = settingsLines(rows);
   expect(s.gains).toBe("Gains: Velocity P 841 · Position P 141");
   expect(s.filters).toBe("Filters: Torque 2400 Hz · Flux 2400 Hz · Velocity 0 Hz · Position 0 Hz");
   expect(s.varying).toEqual(["velocity_i"]);
 });
 
-test("velocity I is shown in Hz when it does not change and the PWM rate is known", () => {
-  const s = settingsLines([row(), row()], 50_000);
-  expect(s.gains).toBe("Gains: Velocity P 841 · Velocity I 25.0 Hz · Position P 141");
+test("velocity I is shown raw when it does not change", () => {
+  const s = settingsLines([row(), row()]);
+  expect(s.gains).toBe("Gains: Velocity P 841 · Velocity I 206 · Position P 141");
   expect(s.varying).toEqual([]);
 });
 
 test("values already shown as columns are left out of the lines", () => {
-  const s = settingsLines([row(), row()], 50_000, ["velocity_p", "position_p"]);
-  expect(s.gains).toBe("Gains: Velocity I 25.0 Hz");
+  const s = settingsLines([row(), row()], ["velocity_p", "position_p"]);
+  expect(s.gains).toBe("Gains: Velocity I 206");
   expect(
-    settingsLines([row({ velocity_i: 1 }), row({ velocity_i: 2 })], 50_000, ["velocity_p", "velocity_i", "position_p"])
-      .gains,
+    settingsLines([row({ velocity_i: 1 }), row({ velocity_i: 2 })], ["velocity_p", "velocity_i", "position_p"]).gains,
   ).toBeNull();
 });
 
 test("a group with nothing constant has no line, and a single run lists everything", () => {
-  const s = settingsLines(
-    [row({ velocity_p: 1, torque_hz: 1 }), row({ velocity_p: 2, torque_hz: 2, flux_hz: 7 })],
-    null,
-  );
+  const s = settingsLines([row({ velocity_p: 1, torque_hz: 1 }), row({ velocity_p: 2, torque_hz: 2, flux_hz: 7 })]);
   expect(s.filters).toBe("Filters: Velocity 0 Hz · Position 0 Hz");
   expect(s.varying).toEqual(["velocity_p", "torque_hz", "flux_hz"]);
-  expect(settingsLines([row()], null).gains).toBe("Gains: Velocity P 841 · Velocity I 206 · Position P 141");
-  expect(settingsLines([], null)).toEqual({ gains: null, filters: null, varying: [] });
+  expect(settingsLines([row()]).gains).toBe("Gains: Velocity P 841 · Velocity I 206 · Position P 141");
+  expect(settingsLines([])).toEqual({ gains: null, filters: null, varying: [] });
 });
 
 const probeRun = (probe: object | null) =>

@@ -1,7 +1,6 @@
 import { useId } from "react";
 import type { ControlSnapshot, Filters, LadderAxis } from "@/api";
-import { formatNumber, PID_GAIN_MAX_RAW, type LadderFieldErrors, type LadderInput, type OuterGains } from "@/tune";
-import { cornerHz, velocityIRaw } from "@/units";
+import { PID_GAIN_MAX_RAW, type LadderFieldErrors, type LadderInput, type OuterGains } from "@/tune";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MinusIcon, PlusIcon, RefreshCwIcon, WandSparklesIcon } from "lucide-react";
 import { Button as UiButton } from "@/components/ui/button";
@@ -15,7 +14,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Card, NumberField } from "./ui";
 
-export const GAIN_STEPS = { velocity_p: 50, position_p: 10, corner_hz: 5, filter_hz: 50 } as const;
+export const GAIN_STEPS = { velocity_p: 50, position_p: 10, velocity_i: 10, filter_hz: 50 } as const;
 
 const FILTERS: { key: keyof Filters; label: string }[] = [
   { key: "torque_hz", label: "Torque filter cutoff" },
@@ -26,11 +25,12 @@ const FILTERS: { key: keyof Filters; label: string }[] = [
 
 export const LADDER_AXES: { axis: LadderAxis; label: string; unit: string }[] = [
   { axis: "velocity_p", label: "Velocity P", unit: "raw" },
-  { axis: "velocity_i_corner_hz", label: "Velocity I", unit: "Hz" },
+  { axis: "velocity_i", label: "Velocity I", unit: "raw" },
   { axis: "position_p", label: "Position P", unit: "raw" },
 ];
 
 export function ladderAxisLabel(axis: string): string {
+  if (axis === "velocity_i_corner_hz") return "Velocity I (Hz)";
   const a = LADDER_AXES.find((x) => x.axis === axis);
   return a === undefined ? axis : `${a.label} (${a.unit})`;
 }
@@ -156,7 +156,6 @@ export function GainsCard({
   gains,
   positionI,
   live,
-  pwmHz,
   disabled,
   sweptAxis,
   canLoadLive,
@@ -166,7 +165,6 @@ export function GainsCard({
   gains: OuterGains | null;
   positionI: number;
   live: ControlSnapshot | undefined;
-  pwmHz: number | null;
   disabled: boolean;
   /** The gain the sweep sets, locked here; null while the sweep is off. */
   sweptAxis: LadderAxis | null;
@@ -183,7 +181,6 @@ export function GainsCard({
     );
   }
   const swept = (axis: LadderAxis) => sweptAxis === axis;
-  const corner = pwmHz === null ? null : cornerHz(gains.velocity_i, pwmHz);
   return (
     <Card label="Gains" action={action}>
       <table aria-label="Gains" className="w-full text-sm">
@@ -215,20 +212,15 @@ export function GainsCard({
               />
             </td>
             <td className="py-2">
-              {corner === null || pwmHz === null ? (
-                <p className="text-amber-400">Velocity I cannot be shown as a corner: the PWM frequency is unknown.</p>
-              ) : (
-                <Stepper
-                  label="Velocity I"
-                  value={Math.round(corner * 100) / 100}
-                  step={GAIN_STEPS.corner_hz}
-                  unit="Hz"
-                  disabled={disabled}
-                  hint={`Raw value ${gains.velocity_i}, as written to the config`}
-                  locked={swept("velocity_i_corner_hz")}
-                  onValue={(v) => onGains({ ...gains, velocity_i: velocityIRaw(v, pwmHz) })}
-                />
-              )}
+              <Stepper
+                label="Velocity I"
+                value={gains.velocity_i}
+                step={GAIN_STEPS.velocity_i}
+                unit="raw"
+                disabled={disabled}
+                locked={swept("velocity_i")}
+                onValue={(v) => onGains({ ...gains, velocity_i: Math.round(v) })}
+              />
             </td>
           </tr>
           <tr className="align-top">
@@ -451,8 +443,4 @@ export function LadderFields({
       </div>
     </div>
   );
-}
-
-export function formatCorner(raw: number, pwmHz: number | null): string {
-  return pwmHz === null ? `raw ${raw}` : `${formatNumber(cornerHz(raw, pwmHz), 1)} Hz`;
 }

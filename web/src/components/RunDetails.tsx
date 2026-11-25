@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { checkLines, measuredLines, outcomeLabel, runOutcomeReason, settingText } from "@/results";
 import type { RunType } from "@/tune";
 import { formatNumber } from "@/tune";
-import { gainRow, pwmOf, runName, time, finishedMs } from "./ResultsTable";
+import { gainRow, runName, time, finishedMs } from "./ResultsTable";
 
 export type ConfigState = { run: string; text: string } | { error: string } | null;
 
@@ -42,7 +42,6 @@ export function RunDetails({
 }) {
   const run = entry?.run ?? null;
   const row = run === null ? null : gainRow(run);
-  const pwm = run === null ? null : pwmOf(run);
   const reason = entry === null ? null : runOutcomeReason(entry, tested, others);
   const shown = entry !== null && config !== null && "run" in config && config.run === entry.id ? config : null;
   return (
@@ -74,12 +73,7 @@ export function RunDetails({
                     ).map(([label, key]) => (
                       <div key={key} className="contents">
                         <dt className="text-muted-foreground">{label}</dt>
-                        <dd className="font-mono">
-                          {settingText(key, row, pwm)}
-                          {key === "velocity_i" && pwm !== null && (
-                            <span className="text-muted-foreground"> (raw {row.velocity_i})</span>
-                          )}
-                        </dd>
+                        <dd className="font-mono">{settingText(key, row)}</dd>
                       </div>
                     ))}
                   </dl>

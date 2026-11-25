@@ -4,7 +4,7 @@ import { DEFAULT_PREPARE, prepareState, type PrepareForm } from "@/guided";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NextStepCard } from "./NextStepCard";
 
-const control = { velocity_p: 1000, velocity_i: 50, position_p: 800, pwm_hz: 50000 };
+const control = { velocity_p: 1000, velocity_i: 50, position_p: 800 };
 
 function card(form: PrepareForm = DEFAULT_PREPARE, over: Partial<Parameters<typeof NextStepCard>[0]> = {}) {
   return (
@@ -15,7 +15,6 @@ function card(form: PrepareForm = DEFAULT_PREPARE, over: Partial<Parameters<type
         form={form}
         state={prepareState("VelocityP", form, control)}
         live={1000}
-        liveRaw={null}
         onForm={() => {}}
         {...over}
       />
@@ -89,11 +88,10 @@ test("the card no longer counts gains and repeats", () => {
   expect(screen.queryByText(/gains,/)).toBeNull();
 });
 
-test("a corner ladder is in Hz", () => {
-  const form = { ...DEFAULT_PREPARE, seed: 50, lower: 0, upper: 0 };
-  render(card(form, { axis: "VelocityICornerHz", state: prepareState("VelocityICornerHz", form, control) }));
-  expect(within(screen.getByRole("table", { name: "Ladder" })).getByText(/^50\.0 Hz \(\d+\)$/)).toBeInTheDocument();
-  expect(screen.getByText("Hz", { selector: "[data-slot=input-group-addon] *" })).toBeInTheDocument();
+test("a velocity I ladder lists raw gains", () => {
+  const form = { ...DEFAULT_PREPARE, seed: 400, lower: 0, upper: 0 };
+  render(card(form, { axis: "VelocityI", state: prepareState("VelocityI", form, control) }));
+  expect(within(screen.getByRole("table", { name: "Ladder" })).getByText("400")).toBeInTheDocument();
 });
 
 test("a step that is left out stays as a muted column and the reason is written under the table", () => {
@@ -184,16 +182,15 @@ test("the percentages follow the step size", () => {
   expect(screen.getByRole("combobox", { name: "Lowest step" })).toHaveTextContent("-3 (-29%)");
 });
 
-test("the live value tooltip for a corner carries the live raw value, not the seed's", async () => {
+test("the live value tooltip for velocity I carries the live raw value, not the seed's", async () => {
   const form = { ...DEFAULT_PREPARE, seed: 30, lower: 0, upper: 0 };
   render(
     card(form, {
-      axis: "VelocityICornerHz",
-      state: prepareState("VelocityICornerHz", form, control),
-      live: 6.07,
-      liveRaw: 50,
+      axis: "VelocityI",
+      state: prepareState("VelocityI", form, control),
+      live: 50,
     }),
   );
   fireEvent.focus(screen.getByRole("button", { name: "Use the live value" }).parentElement as HTMLElement);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Use the live value: 6.1 Hz (50)");
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Use the live value: 50");
 });

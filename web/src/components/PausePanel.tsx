@@ -152,7 +152,7 @@ export function PausePanel({ tune, step }: { tune: Tune; step: number }) {
             {rows.map(({ r, probe, loading, probeProblem }) => (
               <tr key={r.probeId} className={r.rung === pausedRung ? "" : "text-muted-foreground"}>
                 <td className="pr-3">{r.repeat + 1}</td>
-                <td className="pr-3">{gainText(s.rungs[r.rung], s.axis)}</td>
+                <td className="pr-3">{gainText(s.rungs[r.rung])}</td>
                 <td className="pr-3 font-sans">
                   {probe === null
                     ? loading
@@ -193,7 +193,7 @@ export function PausePanel({ tune, step }: { tune: Tune; step: number }) {
             <tbody className="font-mono">
               {(pausedRung > 0 ? [pausedRung, pausedRung - 1] : [pausedRung]).map((rung) => (
                 <tr key={rung}>
-                  <td className="pr-3">{gainText(s.rungs[rung], s.axis)}</td>
+                  <td className="pr-3">{gainText(s.rungs[rung])}</td>
                   {speeds.map((v, i) => (
                     <td key={v} className="pr-3">
                       {fixed(medians[rung]?.p99_by_speed[i])}

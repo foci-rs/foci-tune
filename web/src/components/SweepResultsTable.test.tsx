@@ -31,7 +31,6 @@ function table(over: Partial<Parameters<typeof SweepResultsTable>[0]> = {}) {
   return (
     <TooltipProvider>
       <SweepResultsTable
-        axis="VelocityP"
         label="Velocity P"
         rows={[row(0), row(1, { best: true, gap: null }), row(2, { gap: 5.1, tolerance: 3.1 })]}
         speeds={[100, 400]}
@@ -71,12 +70,10 @@ test("the gain is the written value, once", () => {
   expect(within(first).getAllByRole("cell")).toHaveLength(8);
 });
 
-test("a corner ladder shows its gains in Hz", () => {
-  render(
-    table({ axis: "VelocityICornerHz", label: "Velocity I corner (Hz)", rows: [row(0, { shown: 50.04, raw: 4200 })] }),
-  );
-  const first = within(screen.getByRole("table", { name: "Velocity I corner (Hz) results" })).getAllByRole("row")[1];
-  expect(within(first).getAllByRole("cell")[1]).toHaveTextContent("50.0 Hz (4200)");
+test("a velocity I ladder shows its raw gains", () => {
+  render(table({ label: "Velocity I", rows: [row(0, { shown: 4200, raw: 4200 })] }));
+  const first = within(screen.getByRole("table", { name: "Velocity I results" })).getAllByRole("row")[1];
+  expect(within(first).getAllByRole("cell")[1]).toHaveTextContent("4200");
 });
 
 test("the score, damping and error headers explain themselves", async () => {

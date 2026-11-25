@@ -73,7 +73,7 @@ export function sweepNotesFor(view: SessionView, printer: PrinterView | null): s
   return sweepRejectionNotes({
     rejected,
     skippedValues,
-    unit: ladder.axis === "velocity_i_corner_hz" ? "Hz" : "",
+    unit: (ladder.axis as string) === "velocity_i_corner_hz" ? "Hz" : "",
     tested,
     others,
   });

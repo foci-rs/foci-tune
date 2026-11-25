@@ -9,7 +9,7 @@ import { Card } from "./ui";
 
 const BLOCK_KEY_AXIS: Record<string, TuneAxis> = {
   pid_velocity_p: "VelocityP",
-  pid_velocity_i: "VelocityICornerHz",
+  pid_velocity_i: "VelocityI",
   pid_position_p: "PositionP",
 };
 

@@ -19,7 +19,6 @@ function gainsCard(over: Partial<Parameters<typeof GainsCard>[0]> = {}) {
         gains={{ velocity_p: 841, velocity_i: 412, position_p: 120 }}
         positionI={4}
         live={live}
-        pwmHz={50_000}
         disabled={false}
         sweptAxis={null}
         canLoadLive
@@ -51,12 +50,13 @@ test("gains run Torque, Flux, Velocity, Position; only velocity and position are
   expect(onGains).toHaveBeenCalledWith({ velocity_p: 891, velocity_i: 412, position_p: 120 });
 });
 
-test("the raw velocity I sits in a tooltip on the Hz input, not beside it", async () => {
-  render(gainsCard());
+test("velocity I is edited as the raw value written to the config", () => {
+  const onGains = vi.fn();
+  render(gainsCard({ onGains }));
   const row = screen.getByRole("row", { name: /Velocity/ });
-  expect(row).not.toHaveTextContent("raw 412");
-  fireEvent.focus(within(row).getByRole("spinbutton", { name: "Velocity I (Hz)" }));
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Raw value 412, as written to the config");
+  expect(within(row).getByRole("spinbutton", { name: "Velocity I (raw)" })).toHaveValue(412);
+  fireEvent.click(screen.getByRole("button", { name: "Increase Velocity I by 10 raw" }));
+  expect(onGains).toHaveBeenCalledWith({ velocity_p: 841, velocity_i: 422, position_p: 120 });
 });
 
 test("Position I looks like the other gains but is locked, with no tooltip", () => {
@@ -77,7 +77,7 @@ test("the gain being swept is locked in the Gains card, and the others stay edit
   const row = screen.getByRole("row", { name: /Velocity/ });
   expect(within(row).getByRole("spinbutton", { name: "Velocity P (raw)" })).toHaveAttribute("readonly");
   expect(within(row).getByRole("button", { name: "Increase Velocity P" })).toBeDisabled();
-  expect(within(row).getByRole("spinbutton", { name: "Velocity I (Hz)" })).not.toHaveAttribute("readonly");
+  expect(within(row).getByRole("spinbutton", { name: "Velocity I (raw)" })).not.toHaveAttribute("readonly");
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 

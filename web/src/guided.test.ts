@@ -70,7 +70,6 @@ function step(over: Partial<TuneStep> = {}): TuneStep {
     lower_k: 0,
     upper_k: 3,
     octave_divisions: 3,
-    pwm_hz: 50000,
     base: [gains, filters],
     sessions: { probe: "s1", tracking: "s2", standstill: "s3" },
     rungs: [rung(0), rung(1), rung(2), rung(3)],
@@ -276,10 +275,10 @@ describe("rungView", () => {
       "Gain 1001 was left out: it is the same as 1000.",
     ]);
   });
-  test("a corner's left-out gains are in Hz", () => {
-    const s = step({ axis: "VelocityICornerHz", notes: [{ OutOfRange: 250.04 }] });
+  test("a velocity I left-out gain is a whole raw value", () => {
+    const s = step({ axis: "VelocityI", notes: [{ OutOfRange: 40000.04 }] });
     expect(stepSummary(tune("Running", [s]), 0).notes).toEqual([
-      "Gain 250.0 Hz was left out: it is outside what the stepper accepts.",
+      "Gain 40000 was left out: it is outside what the stepper accepts.",
     ]);
   });
 });
@@ -495,11 +494,11 @@ describe("announcementOf", () => {
 });
 
 describe("nextAxis", () => {
-  test("follows velocity P, velocity I corner, position P and then ends", () => {
-    const three = [step(), step({ axis: "VelocityICornerHz" }), step({ axis: "PositionP" })];
+  test("follows velocity P, velocity I, position P and then ends", () => {
+    const three = [step(), step({ axis: "VelocityI" }), step({ axis: "PositionP" })];
     expect([0, 1, 2, 3].map((n) => nextAxis(tune("Ready", three.slice(0, n))))).toEqual([
       "VelocityP",
-      "VelocityICornerHz",
+      "VelocityI",
       "PositionP",
       null,
     ]);
@@ -680,17 +679,17 @@ describe("currentGuidedStep", () => {
   });
   test("a step in progress shows its own axis", () => {
     for (const state of ["Announced", "Running", "Paused", "AwaitingChoice"] as const) {
-      expect(currentGuidedStep(tune(state, [step({ axis: "VelocityICornerHz" })]))).toBe("velocity-i");
+      expect(currentGuidedStep(tune(state, [step({ axis: "VelocityI" })]))).toBe("velocity-i");
     }
   });
   test("a chosen step moves on to the next axis", () => {
     expect(currentGuidedStep(tune("Ready", [step({ axis: "VelocityP" })]))).toBe("velocity-i");
-    expect(currentGuidedStep(tune("Ready", [step(), step({ axis: "VelocityICornerHz" })]))).toBe("position-p");
+    expect(currentGuidedStep(tune("Ready", [step(), step({ axis: "VelocityI" })]))).toBe("position-p");
   });
   test("a finished or abandoned tune, or one with all three axes done, shows the result", () => {
     expect(currentGuidedStep(tune("Done"))).toBe("result");
     expect(currentGuidedStep(tune("Abandoned"))).toBe("result");
-    const all = [step(), step({ axis: "VelocityICornerHz" }), step({ axis: "PositionP" })];
+    const all = [step(), step({ axis: "VelocityI" }), step({ axis: "PositionP" })];
     expect(currentGuidedStep(tune("Ready", all))).toBe("result");
   });
   test("a locked tune stays on the axis it was working on", () => {
@@ -741,17 +740,13 @@ describe("failureText", () => {
 });
 
 describe("liveSeed", () => {
-  const control = { velocity_p: 1000, velocity_i: 50, position_p: 800, pwm_hz: 50000 };
+  const control = { velocity_p: 1000, velocity_i: 50, position_p: 800 };
   test("P gains are the live raw values", () => {
     expect(liveSeed("VelocityP", control)).toBe(1000);
     expect(liveSeed("PositionP", control)).toBe(800);
   });
-  test("the I gain is shown as its corner frequency", () => {
-    const hz = liveSeed("VelocityICornerHz", { ...control, velocity_i: 4200 })!;
-    expect(hz).toBeCloseTo((4200 * 50000) / (2 * Math.PI * 65536), 9);
-  });
-  test("a corner cannot be shown while the PWM frequency is unknown", () => {
-    expect(liveSeed("VelocityICornerHz", { ...control, pwm_hz: 0 })).toBeNull();
+  test("the I gain is the live raw value too", () => {
+    expect(liveSeed("VelocityI", { ...control, velocity_i: 4200 })).toBe(4200);
   });
 });
 
@@ -759,7 +754,7 @@ describe("previewLadder", () => {
   const gainsOf = (r: ReturnType<typeof previewLadder>) => ("problem" in r ? [] : r.gains.map((g) => [g.step, g.raw]));
 
   test("a P ladder is the seed times 2^(k/3), rounded", () => {
-    expect(gainsOf(previewLadder("VelocityP", 1000, 50000, -3, 3))).toEqual([
+    expect(gainsOf(previewLadder("VelocityP", 1000, -3, 3))).toEqual([
       [-3, 500],
       [-2, 630],
       [-1, 794],
@@ -771,7 +766,7 @@ describe("previewLadder", () => {
   });
 
   test("a step whose gain cannot be written is left out with its reason", () => {
-    const r = previewLadder("VelocityP", 30000, 50000, 0, 3);
+    const r = previewLadder("VelocityP", 30000, 0, 3);
     if ("problem" in r) throw new Error(r.problem);
     expect(r.gains.map((g) => g.step)).toEqual([0]);
     expect(r.left.map((l) => l.step)).toEqual([1, 2, 3]);
@@ -779,7 +774,7 @@ describe("previewLadder", () => {
   });
 
   test("steps that round to the same gain keep the first and name it", () => {
-    const r = previewLadder("VelocityP", 4, 50000, -2, -1);
+    const r = previewLadder("VelocityP", 4, -2, -1);
     if ("problem" in r) throw new Error(r.problem);
     expect(r.gains.map((g) => [g.step, g.raw])).toEqual([[-2, 3]]);
     expect(r.left).toEqual([
@@ -788,15 +783,15 @@ describe("previewLadder", () => {
   });
 
   test("a gain that rounds to zero is left out", () => {
-    const r = previewLadder("VelocityP", 1, 50000, -4, -4);
+    const r = previewLadder("VelocityP", 1, -4, -4);
     if ("problem" in r) throw new Error(r.problem);
     expect(r.left.some((l) => /rounds to zero/.test(l.reason))).toBe(true);
   });
 
-  test("the I corner ladder is in Hz and a zero seed stands in as 50 Hz", () => {
-    const r = previewLadder("VelocityICornerHz", 0, 50000, 0, 0);
+  test("a zero velocity I seed stands in as the default raw seed of 400", () => {
+    const r = previewLadder("VelocityI", 0, 0, 0);
     if ("problem" in r) throw new Error(r.problem);
-    expect(r.gains[0].shown).toBeCloseTo(50, 1);
+    expect(r.gains[0].raw).toBe(400);
   });
 
   test.each([
@@ -805,18 +800,13 @@ describe("previewLadder", () => {
     ["VelocityP", 0.2, /too small/],
     ["VelocityP", 40000, /outside what the stepper accepts/],
   ] as const)("a %s seed of %d is a problem with a sentence", (axis, seed, pattern) => {
-    const r = previewLadder(axis, seed, 50000, -3, 3);
+    const r = previewLadder(axis, seed, -3, 3);
     expect("problem" in r && r.problem).toMatch(pattern);
-  });
-
-  test("an unknown PWM frequency makes a corner ladder impossible", () => {
-    const r = previewLadder("VelocityICornerHz", 50, 0, -3, 3);
-    expect("problem" in r && r.problem).toMatch(/PWM frequency/);
   });
 });
 
 describe("prepareState", () => {
-  const control = { velocity_p: 1000, velocity_i: 50, position_p: 800, pwm_hz: 50000 };
+  const control = { velocity_p: 1000, velocity_i: 50, position_p: 800 };
 
   test("the seed follows the live value until one is typed, and the ladder follows the seed", () => {
     const live = prepareState("VelocityP", DEFAULT_PREPARE, control);
@@ -846,10 +836,9 @@ describe("prepareState", () => {
     expect(unwritable.problem).toMatch(/none of these steps/i);
   });
 
-  test("the I corner seed is in Hz with the live value converted", () => {
-    const state = prepareState("VelocityICornerHz", DEFAULT_PREPARE, { ...control, velocity_i: 4200 });
-    expect(state.unit).toBe("Hz");
-    expect(state.seed).toBeCloseTo((4200 * 50000) / (2 * Math.PI * 65536), 6);
+  test("the velocity I seed follows the live raw value", () => {
+    const state = prepareState("VelocityI", DEFAULT_PREPARE, { ...control, velocity_i: 4200 });
+    expect(state.seed).toBe(4200);
   });
 });
 
@@ -858,11 +847,11 @@ describe("liveControlFor", () => {
     steppers: [{ name: "stepper_x", serial: "s1", channel: 1 }],
     boards: [
       { serial: "s0", channels: [{ channel: 1, control: { velocity_p: 1 } }] },
-      { serial: "s1", channels: [{ channel: 1, control: { velocity_p: 2, velocity_i: 3, position_p: 4, pwm_hz: 5 } }] },
+      { serial: "s1", channels: [{ channel: 1, control: { velocity_p: 2, velocity_i: 3, position_p: 4 } }] },
     ],
   } as unknown as PrinterView;
   test("finds the control values of the stepper's own board and channel", () => {
-    expect(liveControlFor(printer, "stepper_x")).toEqual({ velocity_p: 2, velocity_i: 3, position_p: 4, pwm_hz: 5 });
+    expect(liveControlFor(printer, "stepper_x")).toEqual({ velocity_p: 2, velocity_i: 3, position_p: 4 });
   });
   test("is null for an unknown stepper or a board that is not reporting", () => {
     expect(liveControlFor(printer, "stepper_y")).toBeNull();
@@ -876,12 +865,12 @@ describe("step size", () => {
   });
 
   test("a finer division spaces the same steps closer", () => {
-    const r = previewLadder("VelocityP", 1000, 50000, -3, 3, 6);
+    const r = previewLadder("VelocityP", 1000, -3, 3, 6);
     expect("problem" in r ? [] : r.gains.map((g) => g.raw)).toEqual([707, 794, 891, 1000, 1122, 1260, 1414]);
   });
 
   test("the form's division is what the ladder is built with", () => {
-    const control = { velocity_p: 1000, velocity_i: 50, position_p: 800, pwm_hz: 50000 };
+    const control = { velocity_p: 1000, velocity_i: 50, position_p: 800 };
     const state = prepareState("VelocityP", { ...DEFAULT_PREPARE, divisions: 2, lower: -2, upper: 2 }, control);
     expect(state.preview?.gains.map((g) => g.raw)).toEqual([500, 707, 1000, 1414, 2000]);
   });
@@ -904,42 +893,27 @@ describe("stepSentence", () => {
   test("a single gain is not a range", () => {
     expect(stepSentence(p([841]))).toBe("1 gain, 841, tested 3 times.");
   });
-  test("with the PWM frequency unknown the 50 Hz fallback start gets no raw value", () => {
-    const corner = step({
-      axis: "VelocityICornerHz",
-      seed_raw: 618,
-      pwm_hz: 0,
-      repeats: 2,
-      rungs: [25, 50, 100].map((shown) => rung(0, { shown, raw: 1 })),
-    });
-    expect(stepSentence(corner)).toBe(
-      "3 gains from 25.0 Hz (1) to 100.0 Hz (1), around the starting gain of 50.0 Hz, each tested 2 times.",
-    );
-  });
-
-  test("a corner ladder is in Hz, and a zero seed starts at 50 Hz", () => {
-    const corner = step({
-      axis: "VelocityICornerHz",
+  test("a velocity I ladder lists raw gains, and a zero seed starts at 400", () => {
+    const sweep = step({
+      axis: "VelocityI",
       seed_raw: 0,
       repeats: 2,
-      rungs: [25, 50, 100].map((shown) => rung(0, { shown, raw: 1 })),
+      rungs: [200, 400, 800].map((raw) => rung(0, { shown: raw, raw })),
     });
-    expect(stepSentence(corner)).toBe(
-      "3 gains from 25.0 Hz (1) to 100.0 Hz (1), around the starting gain of 50.0 Hz (412), each tested 2 times.",
-    );
+    expect(stepSentence(sweep)).toBe("3 gains from 200 to 800, around the starting gain of 400, each tested 2 times.");
   });
 });
 
 describe("axisTitle", () => {
   test("names the axis without its unit", () => {
-    expect(axisTitle("VelocityICornerHz")).toBe("Velocity I");
+    expect(axisTitle("VelocityI")).toBe("Velocity I");
     expect(axisTitle("VelocityP")).toBe("Velocity P");
   });
 });
 
 describe("plannedRuns", () => {
   const preview = (range: [number, number]) => {
-    const r = previewLadder("VelocityP", 841, 50000, range[0], range[1]);
+    const r = previewLadder("VelocityP", 841, range[0], range[1]);
     if ("problem" in r) throw new Error(r.problem);
     return r;
   };
@@ -964,11 +938,10 @@ describe("formFromStep", () => {
     expect(formFromStep(s, 900).seed).toBe(841);
     expect(formFromStep(s, null).seed).toBe(841);
   });
-  test("a corner seed is read back in Hz", () => {
-    const corner = step({ axis: "VelocityICornerHz", seed_raw: 4200, pwm_hz: 50000 });
-    const hz = (4200 * 50000) / (2 * Math.PI * 65536);
-    expect(formFromStep(corner, hz).seed).toBeNull();
-    expect(formFromStep(corner, 10)?.seed).toBeCloseTo(hz, 6);
+  test("a velocity I seed is its raw value", () => {
+    const sweep = step({ axis: "VelocityI", seed_raw: 4200 });
+    expect(formFromStep(sweep, 4200).seed).toBeNull();
+    expect(formFromStep(sweep, 10).seed).toBe(4200);
   });
 });
 
@@ -1031,9 +1004,9 @@ describe("paused and stopped rows", () => {
     expect(paused("DampingUnassessable").slice(1)).toEqual(["Paused: damping not measured", "Paused", "Paused"]);
     expect(paused("StandstillBaselineUnassessable")[1]).toBe("Paused: noise not measured");
   });
-  test("a gain is a whole number, and a corner gain is in Hz", () => {
+  test("a gain is a whole raw number", () => {
     const t = tune("Paused", [
-      step({ axis: "VelocityICornerHz", rungs: [rung(0, { shown: 25.04 }), rung(1, { shown: 31.5 })] }),
+      step({ axis: "VelocityI", rungs: [rung(0, { shown: 25.04, raw: 25 }), rung(1, { shown: 1100.4, raw: 1100 })] }),
     ]);
     t.steps[0].paused = { rung: 1, reason: "DampingUnassessable", unix_ms: 1 };
     t.steps[0].assessment = {
@@ -1046,7 +1019,7 @@ describe("paused and stopped rows", () => {
       tie: [],
       spreads: [],
     };
-    expect(stepSummary(t, 0).pause).toBe("Paused at gain 31.5 Hz (1100): the damping could not be measured.");
+    expect(stepSummary(t, 0).pause).toBe("Paused at gain 1100: the damping could not be measured.");
   });
 });
 
@@ -1138,24 +1111,24 @@ describe("choosing a gain", () => {
     expect(acceptGain(finished({ None: "NoScoredRung" }), 0)).toBeNull();
     expect(acceptGain(tune("Running", [step()]), 0)).toBeNull();
   });
-  test("a corner's accepted gain is in Hz", () => {
+  test("a velocity I accepted gain is its raw value", () => {
     const t = finished(
       { Measured: { rung: 0 } },
-      { axis: "VelocityICornerHz", rungs: [rung(0, { raw: 4200, shown: 50.04, repeat_values: [done] })] },
+      { axis: "VelocityI", rungs: [rung(0, { raw: 4200, shown: 4200, repeat_values: [done] })] },
     );
-    expect(acceptGain(t, 0)).toBe("50.0 Hz (4200)");
+    expect(acceptGain(t, 0)).toBe("4200");
   });
-  test("an interpolated corner gain carries the raw value it converts to", () => {
+  test("an interpolated velocity I gain is rounded to a whole number", () => {
     const t = finished(
-      { Interpolated: { shown: 50.04, between: [0, 1] } },
-      { axis: "VelocityICornerHz", rungs: [rung(0, { raw: 4200, shown: 50.04, repeat_values: [done] })] },
+      { Interpolated: { shown: 412.4, between: [0, 1] } },
+      { axis: "VelocityI", rungs: [rung(0, { raw: 4200, shown: 4200, repeat_values: [done] })] },
     );
-    expect(acceptGain(t, 0)).toBe("50.0 Hz (412)");
+    expect(acceptGain(t, 0)).toBe("412");
   });
-  test("two corner gains that round to the same Hz show different raw values", () => {
-    const a = gainText(rung(0, { shown: 12.41, raw: 37 }), "VelocityICornerHz");
-    const b = gainText(rung(1, { shown: 12.43, raw: 38 }), "VelocityICornerHz");
-    expect([a, b]).toEqual(["12.4 Hz (37)", "12.4 Hz (38)"]);
+
+  test("a rung's gain is its shown value as a whole number, and a missing rung is a dash", () => {
+    expect(gainText(rung(0, { shown: 841.4, raw: 841 }))).toBe("841");
+    expect(gainText(undefined)).toBe("-");
   });
 
   test("the dropdown lists the gains that finished measuring, by their row", () => {
@@ -1172,15 +1145,14 @@ describe("choosing a gain", () => {
     ["VelocityP", 40000, /outside what the stepper accepts/],
     ["VelocityP", Number.NaN, /number/],
     ["PositionP", 800.4, null],
-  ] as const)("a typed %s gain of %s: %s", (axis, value, problem) => {
-    const result = manualProblem(axis, value, 50000);
+  ] as const)("a typed %s gain of %s: %s", (_axis, value, problem) => {
+    const result = manualProblem(value);
     if (problem === null) expect(result).toBeNull();
     else expect(result).toMatch(problem);
   });
-  test("a corner needs the PWM frequency and stays within what the stepper accepts", () => {
-    expect(manualProblem("VelocityICornerHz", 50, 50000)).toBeNull();
-    expect(manualProblem("VelocityICornerHz", 50, 0)).toMatch(/PWM frequency/);
-    expect(manualProblem("VelocityICornerHz", 100000, 50000)).toMatch(/outside what the stepper accepts/);
+  test("a velocity I gain stays within what the stepper accepts", () => {
+    expect(manualProblem(50)).toBeNull();
+    expect(manualProblem(100000)).toMatch(/outside what the stepper accepts/);
   });
 });
 
@@ -1246,10 +1218,7 @@ describe("nextGuidedStep", () => {
 
 describe("gainChecklist", () => {
   test("lists the three axes in order, each marked done once it has a chosen gain", () => {
-    const t = tune("Ready", [
-      step({ axis: "VelocityP", chosen: 1000 }),
-      step({ axis: "VelocityICornerHz", chosen: null }),
-    ]);
+    const t = tune("Ready", [step({ axis: "VelocityP", chosen: 1000 }), step({ axis: "VelocityI", chosen: null })]);
     expect(gainChecklist(t)).toEqual([
       { label: "Velocity P", done: true },
       { label: "Velocity I", done: false },
@@ -1265,17 +1234,17 @@ describe("changedGains", () => {
   test("a gain is changed only when its step chose a value that differs from the start", () => {
     const t = tune("Done", [
       step({ axis: "VelocityP", chosen: 900, chosen_shown: 900 }),
-      step({ axis: "VelocityICornerHz", chosen: 256, chosen_shown: 31.1, pwm_hz: 50000 }),
+      step({ axis: "VelocityI", chosen: 256, chosen_shown: 256 }),
       step({ axis: "PositionP", chosen: null }),
     ]);
     t.snapshot = [{ velocity_p: 841, velocity_i: 256, position_p: 141, position_i: 0 }, filters];
-    expect(changedGains(t)).toEqual({ VelocityP: true, VelocityICornerHz: false, PositionP: false });
+    expect(changedGains(t)).toEqual({ VelocityP: true, VelocityI: false, PositionP: false });
   });
 
   test("a tune with no steps has no changed gain", () => {
     expect(changedGains(tune("Ready", []))).toEqual({
       VelocityP: false,
-      VelocityICornerHz: false,
+      VelocityI: false,
       PositionP: false,
     });
   });
@@ -1285,12 +1254,7 @@ describe("resultRows", () => {
   const finishedTune = (chosen: [number, number, number]) => {
     const t = tune("Done", [
       step({ axis: "VelocityP", chosen: chosen[0], chosen_shown: chosen[0] }),
-      step({
-        axis: "VelocityICornerHz",
-        chosen: chosen[1],
-        chosen_shown: (chosen[1] * 50000) / (2 * Math.PI * 65536),
-        pwm_hz: 50000,
-      }),
+      step({ axis: "VelocityI", chosen: chosen[1], chosen_shown: chosen[1] }),
       step({ axis: "PositionP", chosen: chosen[2], chosen_shown: chosen[2] }),
     ]);
     t.snapshot = [{ velocity_p: 841, velocity_i: 256, position_p: 141, position_i: 0 }, filters];
@@ -1299,7 +1263,7 @@ describe("resultRows", () => {
   test("lists each axis with its gain before and after and how it changed", () => {
     expect(resultRows(finishedTune([841, 406, 141]), null)).toEqual([
       { label: "Velocity P", before: "841", after: "841", change: "unchanged", active: false },
-      { label: "Velocity I", before: "31.1 Hz (256)", after: "49.3 Hz (406)", change: "+59%", active: false },
+      { label: "Velocity I", before: "256", after: "406", change: "+59%", active: false },
       { label: "Position P", before: "141", after: "141", change: "unchanged", active: false },
     ]);
   });
@@ -1322,7 +1286,7 @@ describe("resultRows", () => {
     });
   });
   test("a gain is active when the stepper's live value is the chosen one", () => {
-    const live = { velocity_p: 841, velocity_i: 256, position_p: 141, pwm_hz: 50000 };
+    const live = { velocity_p: 841, velocity_i: 256, position_p: 141 };
     expect(resultRows(finishedTune([841, 406, 141]), live).map((r) => r.active)).toEqual([true, false, true]);
     expect(resultRows(finishedTune([841, 406, 141]), { ...live, velocity_i: 406 }).map((r) => r.active)).toEqual([
       true,
@@ -1334,7 +1298,7 @@ describe("resultRows", () => {
     const t = finishedTune([841, 406, 141]);
     t.steps[2].chosen = null;
     t.steps[2].chosen_shown = null;
-    const live = { velocity_p: 841, velocity_i: 406, position_p: 141, pwm_hz: 50000 };
+    const live = { velocity_p: 841, velocity_i: 406, position_p: 141 };
     expect(resultRows(t, live)[2].active).toBe(false);
   });
 });

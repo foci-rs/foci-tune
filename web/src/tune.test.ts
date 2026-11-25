@@ -208,18 +208,19 @@ describe("buildLadderRequest", () => {
     const r = buildLadderRequest(
       { ...base, session: "20261031T085136Z-r87j" },
       { axis: "position_p", text: "100", repeats: 2, floor: 0.05, marginal: 0.08 },
-      50_000,
     );
     expect(r.ok).toBe(true);
     if (r.ok) expect("session" in r.body).toBe(false);
   });
 
   test("carries the axis, values, repeats and thresholds", () => {
-    const r = buildLadderRequest(
-      base,
-      { axis: "position_p", text: "100, 120", repeats: 2, floor: 0.05, marginal: 0.08 },
-      50_000,
-    );
+    const r = buildLadderRequest(base, {
+      axis: "position_p",
+      text: "100, 120",
+      repeats: 2,
+      floor: 0.05,
+      marginal: 0.08,
+    });
     expect(r).toEqual({
       ok: true,
       body: {
@@ -239,59 +240,43 @@ describe("buildLadderRequest", () => {
   });
 
   test("rejects a value outside the raw range with the value shown", () => {
-    const r = buildLadderRequest(
-      base,
-      { axis: "velocity_p", text: "800, 40000", repeats: 2, floor: 0.05, marginal: 0.08 },
-      50_000,
-    );
-    expect(r).toEqual({ ok: false, error: "40000 converts to raw 40000, outside 0..=32767" });
-  });
-
-  test("converts a corner to raw through the PWM frequency for the range check", () => {
-    const r = buildLadderRequest(
-      base,
-      { axis: "velocity_i_corner_hz", text: "50, 5000", repeats: 1, floor: 0.05, marginal: 0.08 },
-      50_000,
-    );
-    expect(r).toEqual({ ok: false, error: "5000 converts to raw 41177, outside 0..=32767" });
-  });
-
-  test("refuses a corner ladder without a PWM frequency", () => {
-    const r = buildLadderRequest(
-      base,
-      { axis: "velocity_i_corner_hz", text: "50", repeats: 1, floor: 0.05, marginal: 0.08 },
-      null,
-    );
-    expect(r.ok).toBe(false);
+    const r = buildLadderRequest(base, {
+      axis: "velocity_p",
+      text: "800, 40000",
+      repeats: 2,
+      floor: 0.05,
+      marginal: 0.08,
+    });
+    expect(r).toEqual({ ok: false, error: "40000 rounds to raw 40000, outside 0..=32767" });
   });
 
   test("refuses more runs than a ladder may queue", () => {
     const text = Array.from({ length: 20 }, (_, k) => 100 + k).join(",");
-    const r = buildLadderRequest(base, { axis: "velocity_p", text, repeats: 4, floor: 0.05, marginal: 0.08 }, 50_000);
+    const r = buildLadderRequest(base, { axis: "velocity_p", text, repeats: 4, floor: 0.05, marginal: 0.08 });
     expect(r).toEqual({ ok: false, error: "a ladder queues at most 60 runs; this one would queue 80" });
   });
 });
 
 describe("defaultLadderValues", () => {
   test("velocity P is two steps below and four above the current value, in ascending order", () => {
-    expect(defaultLadderValues("velocity_p", { velocity_p: 841, velocity_i: 0, position_p: 0 }, 50_000)).toEqual([
+    expect(defaultLadderValues("velocity_p", { velocity_p: 841, velocity_i: 0, position_p: 0 })).toEqual([
       641, 741, 941, 1041, 1141, 1241,
     ]);
-    expect(defaultLadderValues("velocity_p", { velocity_p: 150, velocity_i: 0, position_p: 0 }, 50_000)).toEqual([
+    expect(defaultLadderValues("velocity_p", { velocity_p: 150, velocity_i: 0, position_p: 0 })).toEqual([
       50, 250, 350, 450, 550,
     ]);
   });
 
   test("omit rungs outside the raw range", () => {
-    expect(defaultLadderValues("position_p", { velocity_p: 0, velocity_i: 0, position_p: 10 }, 50_000)).toEqual([
+    expect(defaultLadderValues("position_p", { velocity_p: 0, velocity_i: 0, position_p: 10 })).toEqual([
       10, 30, 50, 70, 90,
     ]);
-    expect(defaultLadderValues("velocity_p", { velocity_p: 32500, velocity_i: 0, position_p: 0 }, 50_000)).toEqual([
+    expect(defaultLadderValues("velocity_p", { velocity_p: 32500, velocity_i: 0, position_p: 0 })).toEqual([
       32300, 32400, 32600, 32700,
     ]);
-    expect(
-      defaultLadderValues("velocity_i_corner_hz", { velocity_p: 0, velocity_i: 0, position_p: 0 }, 50_000),
-    ).toEqual([25, 50, 75, 100]);
+    expect(defaultLadderValues("velocity_i", { velocity_p: 0, velocity_i: 0, position_p: 0 })).toEqual([
+      200, 400, 600, 800,
+    ]);
   });
 });
 
@@ -818,48 +803,45 @@ describe("ladderFieldErrors", () => {
   const none = { values: null, runs: null, thresholds: null };
 
   test("a valid sweep has no errors", () => {
-    expect(ladderFieldErrors(input(), 50_000, true)).toEqual(none);
+    expect(ladderFieldErrors(input(), true)).toEqual(none);
   });
 
   test("an empty or malformed value list is an error on the values input, in plain words", () => {
-    expect(ladderFieldErrors(input({ text: "  " }), 50_000, true).values).toBe(
+    expect(ladderFieldErrors(input({ text: "  " }), true).values).toBe(
       "Enter at least one value, separated by commas.",
     );
-    expect(ladderFieldErrors(input({ text: "100, abc" }), 50_000, true).values).toBe('"abc" is not a number.');
+    expect(ladderFieldErrors(input({ text: "100, abc" }), true).values).toBe('"abc" is not a number.');
   });
 
   test("too many values, or a value outside the allowed range, belong to the values input", () => {
     const many = Array.from({ length: 21 }, (_, i) => 100 + i).join(", ");
-    expect(ladderFieldErrors(input({ text: many }), 50_000, true).values).toBe("Use at most 20 values.");
-    expect(ladderFieldErrors(input({ text: "100, 70000" }), 50_000, true).values).toBe(
+    expect(ladderFieldErrors(input({ text: many }), true).values).toBe("Use at most 20 values.");
+    expect(ladderFieldErrors(input({ text: "100, 70000" }), true).values).toBe(
       "70000 is outside the allowed range of 0 to 32767 (raw).",
-    );
-    expect(ladderFieldErrors(input({ axis: "velocity_i_corner_hz", text: "5" }), null, true).values).toBe(
-      "The PWM frequency is unknown, so values in Hz cannot be converted.",
     );
   });
 
   test("runs per value and the total number of runs are errors on the runs field", () => {
-    expect(ladderFieldErrors(input({ repeats: 0 }), 50_000, true).runs).toBe(
+    expect(ladderFieldErrors(input({ repeats: 0 }), true).runs).toBe(
       "Runs per value must be a whole number from 1 to 10.",
     );
-    expect(ladderFieldErrors(input({ repeats: 11 }), 50_000, true).runs).toBe(
+    expect(ladderFieldErrors(input({ repeats: 11 }), true).runs).toBe(
       "Runs per value must be a whole number from 1 to 10.",
     );
     const many = Array.from({ length: 10 }, (_, i) => 100 + i).join(", ");
-    expect(ladderFieldErrors(input({ text: many, repeats: 7 }), 50_000, true).runs).toBe(
+    expect(ladderFieldErrors(input({ text: many, repeats: 7 }), true).runs).toBe(
       "A sweep queues at most 60 runs; this one would queue 70.",
     );
   });
 
   test("non-numeric thresholds are errors on the thresholds", () => {
-    expect(ladderFieldErrors(input({ floor: Number.NaN }), 50_000, true).thresholds).toBe(
+    expect(ladderFieldErrors(input({ floor: Number.NaN }), true).thresholds).toBe(
       "Stop below damping and Mark as marginal below must be numbers.",
     );
   });
 
   test("the thresholds are not checked for sweeps that have no stop rule", () => {
-    expect(ladderFieldErrors(input({ floor: Number.NaN }), 50_000, false).thresholds).toBeNull();
+    expect(ladderFieldErrors(input({ floor: Number.NaN }), false).thresholds).toBeNull();
   });
 });
 
@@ -1157,7 +1139,13 @@ describe("skipReasonText", () => {
     );
   });
 
-  test("an unmeasurable damping stop says so", () => {
+  test("a raw velocity I stop carries no unit", () => {
+    expect(skipReasonText("ladder stopped: damping unassessable at velocity_i 400")).toBe(
+      "The sweep stopped after 400 because its damping could not be measured.",
+    );
+  });
+
+  test("a stop recorded in the retired Hz axis keeps its unit", () => {
     expect(skipReasonText("ladder stopped: damping unassessable at velocity_i_corner_hz 25")).toBe(
       "The sweep stopped after 25 Hz because its damping could not be measured.",
     );

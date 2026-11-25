@@ -71,7 +71,6 @@ export interface ControlSnapshot {
 export interface ChannelView {
   channel: number;
   control: ControlSnapshot;
-  velocity_i_corner_hz: number | null;
   quantum_units: number | null;
 }
 
@@ -358,7 +357,7 @@ export interface Series {
   channels: ChannelPlot[];
 }
 
-export type LadderAxis = "velocity_p" | "velocity_i_corner_hz" | "position_p";
+export type LadderAxis = "velocity_p" | "velocity_i" | "position_p";
 
 export interface TrackingParameters {
   speeds_mm_s: number[];
@@ -410,7 +409,7 @@ export interface SessionView {
 }
 
 export type TuneId = string;
-export type TuneAxis = "VelocityP" | "VelocityICornerHz" | "PositionP";
+export type TuneAxis = "VelocityP" | "VelocityI" | "PositionP";
 
 export interface TuneGains {
   velocity_p: number;
@@ -548,7 +547,6 @@ export interface TuneStep {
   upper_k: number;
   /** Divisions of an octave between neighbouring gains. */
   octave_divisions: number;
-  pwm_hz: number;
   base: [TuneGains, Filters];
   sessions: { probe: SessionId; tracking: SessionId; standstill: SessionId };
   rungs: RungRecord[];

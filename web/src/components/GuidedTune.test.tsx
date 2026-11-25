@@ -60,7 +60,6 @@ function detail(state: TuneState, lock: string | null = null, withStep = true): 
             lower_k: -1,
             upper_k: 1,
             octave_divisions: 3,
-            pwm_hz: 50000,
             base: [gains, filters],
             sessions: { probe: "a", tracking: "b", standstill: "c" },
             rungs: [800, 1000, 1260].map((raw) => ({
@@ -171,7 +170,7 @@ const printer = {
   boards: [
     {
       serial: "s1",
-      channels: [{ channel: 0, control: { velocity_p: 1000, velocity_i: 50, position_p: 800, pwm_hz: 50000 } }],
+      channels: [{ channel: 0, control: { velocity_p: 1000, velocity_i: 50, position_p: 800 } }],
     },
   ],
   preconditions: [],
@@ -924,7 +923,7 @@ test("the step the tune is at has no Next of its own", async () => {
 
 test("the third step is called Velocity I in the header and on its card", async () => {
   current = detail("Running");
-  current.steps[0].axis = "VelocityICornerHz";
+  current.steps[0].axis = "VelocityI";
   render(<GuidedTune printer={printer} />);
   const steps = within(await screen.findByRole("navigation", { name: "Steps" }));
   expect(steps.getByRole("button", { name: /Velocity I$/ })).toBeInTheDocument();
@@ -997,12 +996,11 @@ const CONFIG = "[foci stepper_x]\npid_velocity_p: 1000\npid_velocity_i: 50\npid_
 function finishedTune() {
   current = detail("Done");
   const first = current.steps[0];
-  current.steps = (["VelocityP", "VelocityICornerHz", "PositionP"] as const).map((axis, i) => ({
+  current.steps = (["VelocityP", "VelocityI", "PositionP"] as const).map((axis, i) => ({
     ...structuredClone(first),
     axis,
     chosen: [1000, 50, 900][i],
-    chosen_shown: [1000, (50 * 50000) / (2 * Math.PI * 65536), 900][i],
-    pwm_hz: 50000,
+    chosen_shown: [1000, 50, 900][i],
   }));
   current.config_block = CONFIG;
 }
@@ -1037,7 +1035,7 @@ test("the finished Result keeps the checklist and adds a before and after table"
     );
   expect(rows).toEqual([
     ["Velocity P", "1000", "1000", "unchanged", "Active"],
-    ["Velocity I", "6.1 Hz (50)", "6.1 Hz (50)", "unchanged", "Active"],
+    ["Velocity I", "50", "50", "unchanged", "Active"],
     ["Position P", "800", "900", "+13%", "Not active"],
   ]);
 });
