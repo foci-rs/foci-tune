@@ -159,7 +159,7 @@ pub enum LadderRejected {
     /// A run precondition failed.
     #[error(transparent)]
     Precondition(#[from] Precondition),
-    /// The axis is not `velocity_p`, `velocity_i` or `position_p`.
+    /// The axis name is not one `parse_axis` accepts.
     #[error("unknown ladder axis {0}")]
     UnknownAxis(String),
     /// No values or no repeats.
