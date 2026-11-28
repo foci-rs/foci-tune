@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
-use crate::fit::{DampedFit, FitError, fit_damped};
+use crate::fit::{DampedFit, FitError, fit_damped, fit_damped_edge};
 use crate::ladder::median;
 use crate::psd::{Psd, moving_mean_detrend, welch_peak_hz, welch_psd};
 use crate::signals::{ChannelSeries, sample_period_s};
@@ -129,7 +129,8 @@ const MAD_TO_SIGMA: f64 = 1.4826;
 /// Damping assessed from independent per-edge fits.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EdgeDamping {
-    /// Median damping ratio over the fitted edges.
+    /// Median damping ratio over the fitted edges. An edge whose ring does not decay counts as
+    /// zero, so this is never negative.
     pub zeta: f64,
     /// Median damped frequency over the fitted edges, in Hz.
     pub damped_hz: f64,
@@ -188,7 +189,8 @@ fn fit_pool() -> Option<&'static ThreadPool> {
 ///
 /// Averaging edges whose ring frequency differs decoheres the mean and inflates the fitted
 /// damping, so the fit is done per edge. Edges may ring at different frequencies; fits whose
-/// frequencies scatter widely follow noise, and their damping is withheld.
+/// frequencies scatter widely follow noise, and their damping is withheld. An edge that rings
+/// without decaying counts as zero damping and toward the fitted-edge minimum.
 ///
 /// # Errors
 ///
@@ -196,7 +198,7 @@ fn fit_pool() -> Option<&'static ThreadPool> {
 /// [`EdgeDampingError::Incoherent`] when the scaled MAD of the damped frequencies exceeds
 /// [`MAX_RELATIVE_HZ_SPREAD`] of their median.
 pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, EdgeDampingError> {
-    let fit_one = |r: &Vec<f64>| fit_damped(r, dt_s).ok();
+    let fit_one = |r: &Vec<f64>| fit_damped_edge(r, dt_s).ok();
     let fits: Vec<DampedFit> = match fit_pool() {
         Some(pool) => pool.install(|| responses.par_iter().filter_map(fit_one).collect()),
         None => responses.iter().filter_map(fit_one).collect(),
@@ -217,7 +219,7 @@ pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, Ed
         });
     }
     Ok(EdgeDamping {
-        zeta: median(&zeta),
+        zeta: median(&zeta).max(0.0),
         damped_hz,
         hz_spread,
         fitted,

@@ -26,7 +26,8 @@ type Jacobian = OMatrix<f64, Dyn, U6>;
 pub struct DampedFit {
     /// Damped oscillation frequency `w sqrt(1 - z^2) / 2 pi` in Hz.
     pub damped_hz: f64,
-    /// Damping ratio, strictly inside `(0, 1)`.
+    /// Damping ratio: inside `(0, 1)` from [`fit_damped`], below 1 and possibly zero or
+    /// negative from [`fit_damped_edge`].
     pub zeta: f64,
     /// Amplitude of the damped cosine.
     pub amplitude: f64,
@@ -197,7 +198,12 @@ fn solver() -> LevenbergMarquardt<f64> {
         .with_xtol(SOLVER_TOLERANCE)
 }
 
-fn solve_from(problem: Problem<'_>, initial: Vector6<f64>, peak: f64) -> SolveOutcome {
+fn solve_from(
+    problem: Problem<'_>,
+    initial: Vector6<f64>,
+    peak: f64,
+    min_zeta: f64,
+) -> SolveOutcome {
     let (problem, report) = solver().minimize(Problem {
         p: initial,
         ..problem
@@ -216,7 +222,7 @@ fn solve_from(problem: Problem<'_>, initial: Vector6<f64>, peak: f64) -> SolveOu
     let residual = (r.norm_squared() / r.len() as f64).sqrt();
     let zeta = p[1];
     let damped_hz = p[2] * (1.0 - zeta * zeta).max(0.0).sqrt() / TAU;
-    let error = if !(zeta > 0.0 && zeta < 1.0) {
+    let error = if !(zeta > min_zeta && zeta < 1.0) {
         Some(FitError::ZetaOutOfRange(zeta))
     } else if !(PSD_BAND_HZ.0..=PSD_BAND_HZ.1).contains(&damped_hz) {
         Some(FitError::FrequencyOffBand(damped_hz))
@@ -251,6 +257,24 @@ fn solve_from(problem: Problem<'_>, initial: Vector6<f64>, peak: f64) -> SolveOu
 /// lowest-residual inadmissible solution ([`FitError::ZetaOutOfRange`],
 /// [`FitError::FrequencyOffBand`] or [`FitError::AmplitudeExcessive`]).
 pub fn fit_damped(mean: &[f64], dt_s: f64) -> Result<DampedFit, FitError> {
+    fit_above(mean, dt_s, 0.0)
+}
+
+/// Fits one edge response like [`fit_damped`], but also admits a ring that does not decay.
+///
+/// A solution is admissible when `z < 1`, so a fitted damping ratio at or below zero is
+/// returned as it came out. A ring near zero damping fits on either side of zero by noise;
+/// requiring `z > 0` keeps only the upper half of those fits. A frequency outside the analysis
+/// band, an excessive amplitude and a fit that does not converge still reject the response.
+///
+/// # Errors
+///
+/// As [`fit_damped`], except that [`FitError::ZetaOutOfRange`] only reports `z >= 1`.
+pub fn fit_damped_edge(mean: &[f64], dt_s: f64) -> Result<DampedFit, FitError> {
+    fit_above(mean, dt_s, f64::NEG_INFINITY)
+}
+
+fn fit_above(mean: &[f64], dt_s: f64, min_zeta: f64) -> Result<DampedFit, FitError> {
     let (start, end) = FIT_RANGE;
     if mean.len() < end || !dt_s.is_finite() || dt_s <= 0.0 {
         return Err(FitError::NoConvergence);
@@ -272,7 +296,7 @@ pub fn fit_damped(mean: &[f64], dt_s: f64) -> Result<DampedFit, FitError> {
             y,
             p: initial,
         };
-        match solve_from(problem, initial, peak) {
+        match solve_from(problem, initial, peak, min_zeta) {
             SolveOutcome::Admissible { params, residual } => {
                 admissible_starts += 1;
                 if best.is_none_or(|(_, r)| residual < r) {

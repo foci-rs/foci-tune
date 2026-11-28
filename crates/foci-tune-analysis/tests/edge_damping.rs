@@ -183,6 +183,28 @@ fn inadmissible_edge_fits_do_not_count() {
 }
 
 #[test]
+fn a_run_of_edges_that_do_not_decay_is_assessed_at_zero_damping() {
+    let responses: Vec<Vec<f64>> = (0..14).map(|_| response(152.0, -0.003)).collect();
+
+    let d = edge_damping(&responses, DT).expect("a ring that does not decay is still a ring");
+
+    assert_eq!((d.fitted, d.edges), (14, 14));
+    assert_eq!(d.zeta, 0.0);
+    assert!((d.damped_hz - 152.0).abs() < 1.0, "{d:?}");
+}
+
+#[test]
+fn edges_that_do_not_decay_count_toward_the_minimum_and_lower_the_median() {
+    let mut responses: Vec<Vec<f64>> = (0..8).map(|_| response(152.0, 0.04)).collect();
+    responses.extend((0..8).map(|_| response(152.0, -0.003)));
+
+    let d = edge_damping(&responses, DT).expect("16 ringing edges assess");
+
+    assert_eq!((d.fitted, d.edges), (16, 16));
+    assert!((d.zeta - 0.02).abs() < 0.004, "{d:?}");
+}
+
+#[test]
 fn headline_is_the_median_not_the_mean() {
     let mut responses: Vec<Vec<f64>> = (0..12).map(|_| response(152.0, 0.034)).collect();
     responses.push(response(152.0, 0.3));
