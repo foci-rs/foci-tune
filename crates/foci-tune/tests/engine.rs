@@ -1482,7 +1482,7 @@ fn headline_zeta_prefers_per_edge_damping() {
     assert_eq!(p.headline_zeta(), Some(0.034));
 
     p.damping = Some(DampingOutcome::Unassessable {
-        reason: "ring frequency spread 7.1 Hz exceeds 3 Hz".into(),
+        reason: "ring frequency spread 36.7 Hz exceeds 15% of 175.8 Hz".into(),
     });
     assert_eq!(p.headline_zeta(), None);
 }
@@ -1527,8 +1527,12 @@ fn damping_outcome_maps_ok_err_and_non_finite() {
         );
     }
 
-    let err = Err(EdgeDampingError::Incoherent { hz_spread: 7.1 });
-    let expected = EdgeDampingError::Incoherent { hz_spread: 7.1 }.to_string();
+    let incoherent = EdgeDampingError::Incoherent {
+        hz_spread: 36.7,
+        damped_hz: 175.8,
+    };
+    let expected = incoherent.to_string();
+    let err = Err(incoherent);
     assert_eq!(
         DampingOutcome::from(&err),
         DampingOutcome::Unassessable { reason: expected }

@@ -2,7 +2,7 @@ use core::f64::consts::TAU;
 
 use foci_tune_analysis::fit::fit_damped;
 use foci_tune_analysis::probe::{
-    EdgeDampingError, MAX_HZ_SPREAD, POST, edge_damping, probe_metrics,
+    EdgeDampingError, MAX_RELATIVE_HZ_SPREAD, POST, edge_damping, probe_metrics,
 };
 use foci_tune_analysis::signals::ChannelSeries;
 
@@ -68,12 +68,12 @@ fn coherent_edges_recover_the_edge_zeta() {
 
     assert!((d.zeta - 0.034).abs() < 0.003, "{d:?}");
     assert!((d.damped_hz - 152.0).abs() < 1.0, "{d:?}");
-    assert!(d.hz_spread < MAX_HZ_SPREAD, "{d:?}");
+    assert!(d.hz_spread < 2.0, "{d:?}");
     assert_eq!((d.fitted, d.edges), (33, 33));
 }
 
 #[test]
-fn frequency_drift_across_edges_is_unassessable_where_the_ensemble_fit_is_merely_wrong() {
+fn frequency_drift_across_edges_recovers_the_edge_zeta_where_the_ensemble_fit_is_wrong() {
     let responses: Vec<Vec<f64>> = ramp(147.0, 173.0, 33)
         .iter()
         .map(|&hz| response(hz, 0.034))
@@ -83,17 +83,64 @@ fn frequency_drift_across_edges_is_unassessable_where_the_ensemble_fit_is_merely
         .collect();
 
     let ensemble = fit_damped(&mean, DT);
-    let d = edge_damping(&responses, DT);
+    let d = edge_damping(&responses, DT).expect("a 6% frequency spread assesses");
 
-    // The decohered mean either over-reports damping or does not fit at all; both are
-    // what the per-edge gate protects against.
+    // The decohered mean either over-reports damping or does not fit at all.
     assert!(
         !ensemble.as_ref().is_ok_and(|f| f.zeta <= 0.05),
         "{ensemble:?}"
     );
+    assert!((d.zeta - 0.034).abs() < 0.003, "{d:?}");
+    assert!(d.hz_spread > 6.0, "{d:?}");
+}
+
+#[test]
+fn two_ring_frequencies_at_one_damping_assess_to_that_damping() {
+    let mut responses: Vec<Vec<f64>> = ramp(160.0, 174.0, 33)
+        .iter()
+        .map(|&hz| response(hz, 0.03))
+        .collect();
+    responses.extend((0..11).map(|_| response(195.0, 0.03)));
+
+    let d = edge_damping(&responses, DT).expect("a quarter of the edges ringing higher assesses");
+
+    assert!((d.zeta - 0.03).abs() < 0.003, "{d:?}");
+    assert!((d.damped_hz - 169.0).abs() < 2.0, "{d:?}");
+    assert!(d.hz_spread > 3.0, "{d:?}");
+    assert_eq!((d.fitted, d.edges), (44, 44));
+}
+
+#[test]
+fn frequencies_scattered_beyond_the_relative_limit_are_unassessable() {
+    let responses: Vec<Vec<f64>> = ramp(110.0, 230.0, 33)
+        .iter()
+        .map(|&hz| response(hz, 0.034))
+        .collect();
+
+    let d = edge_damping(&responses, DT);
+
     assert!(
-        matches!(d, Err(EdgeDampingError::Incoherent { hz_spread }) if hz_spread > MAX_HZ_SPREAD),
+        matches!(
+            d,
+            Err(EdgeDampingError::Incoherent { hz_spread, damped_hz })
+                if hz_spread > MAX_RELATIVE_HZ_SPREAD * damped_hz
+                    && (damped_hz - 170.0).abs() < 5.0
+        ),
         "{d:?}"
+    );
+}
+
+#[test]
+fn the_incoherent_reason_names_the_spread_and_the_relative_limit() {
+    let reason = EdgeDampingError::Incoherent {
+        hz_spread: 36.7,
+        damped_hz: 175.8,
+    }
+    .to_string();
+
+    assert_eq!(
+        reason,
+        "ring frequency spread 36.7 Hz exceeds 15% of 175.8 Hz"
     );
 }
 

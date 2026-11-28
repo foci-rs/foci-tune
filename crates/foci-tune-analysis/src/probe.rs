@@ -120,8 +120,9 @@ pub fn ensemble(signal: &[f64], ff_offset: &[i32], edges: &[usize]) -> Ensemble 
 
 /// Fewest admissible per-edge fits that make a damping assessment.
 pub const MIN_FITTED_EDGES: usize = 12;
-/// Largest scaled MAD of the per-edge damped frequency, in Hz, that still counts as one ring.
-pub const MAX_HZ_SPREAD: f64 = 3.0;
+/// Largest scaled MAD of the per-edge damped frequency, as a fraction of its median, at which
+/// the fits still follow a ring and not noise.
+pub const MAX_RELATIVE_HZ_SPREAD: f64 = 0.15;
 
 const MAD_TO_SIGMA: f64 = 1.4826;
 
@@ -151,11 +152,16 @@ pub enum EdgeDampingError {
         /// Edge responses offered to the fit.
         edges: usize,
     },
-    /// The edges do not share one ring frequency, so no single damping ratio applies.
-    #[error("ring frequency spread {hz_spread:.1} Hz exceeds {MAX_HZ_SPREAD} Hz")]
+    /// The fitted frequencies scatter too widely to come from a ring.
+    #[error(
+        "ring frequency spread {hz_spread:.1} Hz exceeds {:.0}% of {damped_hz:.1} Hz",
+        MAX_RELATIVE_HZ_SPREAD * 100.0
+    )]
     Incoherent {
         /// Scaled MAD of the per-edge damped frequency, in Hz.
         hz_spread: f64,
+        /// Median damped frequency over the fitted edges, in Hz.
+        damped_hz: f64,
     },
 }
 
@@ -181,13 +187,14 @@ fn fit_pool() -> Option<&'static ThreadPool> {
 /// Fits each edge response on its own and reports the median damping ratio.
 ///
 /// Averaging edges whose ring frequency differs decoheres the mean and inflates the fitted
-/// damping, so the fit is done per edge and the edges must agree on frequency.
+/// damping, so the fit is done per edge. Edges may ring at different frequencies; fits whose
+/// frequencies scatter widely follow noise, and their damping is withheld.
 ///
 /// # Errors
 ///
 /// [`EdgeDampingError::TooFewFits`] with fewer than [`MIN_FITTED_EDGES`] admissible fits;
 /// [`EdgeDampingError::Incoherent`] when the scaled MAD of the damped frequencies exceeds
-/// [`MAX_HZ_SPREAD`].
+/// [`MAX_RELATIVE_HZ_SPREAD`] of their median.
 pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, EdgeDampingError> {
     let fit_one = |r: &Vec<f64>| fit_damped(r, dt_s).ok();
     let fits: Vec<DampedFit> = match fit_pool() {
@@ -203,8 +210,11 @@ pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, Ed
     let damped_hz = median(&hz);
     let deviations: Vec<f64> = hz.iter().map(|h| (h - damped_hz).abs()).collect();
     let hz_spread = MAD_TO_SIGMA * median(&deviations);
-    if hz_spread > MAX_HZ_SPREAD {
-        return Err(EdgeDampingError::Incoherent { hz_spread });
+    if hz_spread > MAX_RELATIVE_HZ_SPREAD * damped_hz {
+        return Err(EdgeDampingError::Incoherent {
+            hz_spread,
+            damped_hz,
+        });
     }
     Ok(EdgeDamping {
         zeta: median(&zeta),

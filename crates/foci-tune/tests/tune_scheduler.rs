@@ -781,7 +781,7 @@ async fn repeat_result_reads_per_edge_damping_not_the_ensemble_fit() {
         .unwrap();
     assert!(matches!(p.velocity, FitOutcome::Fit { .. }));
     p.damping = Some(DampingOutcome::Unassessable {
-        reason: "ring frequency spread 7.1 Hz exceeds 3 Hz".into(),
+        reason: "ring frequency spread 36.7 Hz exceeds 15% of 175.8 Hz".into(),
     });
 
     let result = repeat_result(Some(&incoherent), &[], None);
