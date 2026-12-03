@@ -315,3 +315,36 @@ fn setup_without_sudo_or_user_fails_and_changes_nothing() {
 
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+fn check_with_limit(value: &str) -> assert_cmd::assert::Assert {
+    Command::cargo_bin("foci-tune")
+        .unwrap()
+        .args(["--max-position-error-um", value, "--check"])
+        .assert()
+}
+
+#[test]
+fn a_limit_of_zero_is_refused() {
+    check_with_limit("0")
+        .failure()
+        .stderr(predicates::str::contains("max-position-error-um"));
+}
+
+#[test]
+fn a_limit_above_the_maximum_is_refused() {
+    check_with_limit("5001")
+        .failure()
+        .stderr(predicates::str::contains("max-position-error-um"));
+}
+
+#[test]
+fn a_non_numeric_limit_is_refused() {
+    check_with_limit("lots")
+        .failure()
+        .stderr(predicates::str::contains("max-position-error-um"));
+}
+
+#[test]
+fn a_limit_inside_the_range_is_accepted() {
+    check_with_limit("3000").success();
+}

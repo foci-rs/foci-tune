@@ -35,6 +35,8 @@ pub struct ServeConfig {
     pub api_key: Option<String>,
     /// Listen address of the API and UI.
     pub listen: String,
+    /// Position error in micrometres at which a run is aborted.
+    pub max_position_error_um: f64,
 }
 
 /// Why the service stopped or did not start.
@@ -138,7 +140,10 @@ pub async fn serve_with(
         live.clone(),
         frames.clone(),
         store.clone(),
-        EngineConfig::default(),
+        EngineConfig {
+            max_position_error_um: config.max_position_error_um,
+            ..EngineConfig::default()
+        },
     )
     .map_err(|source| ServeError::DataDir {
         path: data.clone(),

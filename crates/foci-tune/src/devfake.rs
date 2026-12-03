@@ -21,6 +21,7 @@ use tokio::sync::broadcast;
 
 use crate::server::{ServeConfig, ServeError, serve_with};
 use crate::trace::{FrameSource, pump_source};
+use crate::watchdog::DEFAULT_MAX_POSITION_ERROR_UM;
 
 const SERIAL: &str = "2600FAKE";
 const CLOCK: u32 = 260_000_000;
@@ -53,6 +54,7 @@ pub async fn serve_fake(listen: String) -> Result<(), ServeError> {
         moonraker_url: moonraker,
         api_key: None,
         listen,
+        max_position_error_um: DEFAULT_MAX_POSITION_ERROR_UM,
     };
     serve_with(config, move |live, frames, stop| {
         let (tx, rx) = mpsc::channel();

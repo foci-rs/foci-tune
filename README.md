@@ -63,6 +63,9 @@ foci-tune --moonraker-url http://127.0.0.1:7125 --listen 0.0.0.0:7130
 foci-tune --check
 ```
 
+- `--max-position-error-um <um>` is the position error at which a run is aborted (default 2000,
+  accepted range 1 to 5000). A machine that trips on healthy runs can raise it.
+
 ### UI development
 
 The UI hot-reloads under Vite without rebuilding the Rust binary. Start the backend once against a

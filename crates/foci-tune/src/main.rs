@@ -27,6 +27,12 @@ struct Cli {
     #[arg(long, default_value = "0.0.0.0:7130")]
     listen: String,
 
+    /// Position error in micrometres at which a run is aborted, 1 to 5000.
+    // The upper bound repeats `foci_tune::watchdog::MAX_POSITION_ERROR_UM`, which is an `f64`;
+    // `EngineConfig::validate` still enforces the real constant.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=5000), default_value = "2000")]
+    max_position_error_um: u32,
+
     /// Validate the build and exit without touching the network or USB.
     #[arg(long)]
     check: bool,
@@ -137,6 +143,7 @@ fn main() -> ExitCode {
                 moonraker_url: cli.moonraker_url,
                 api_key: cli.api_key,
                 listen: cli.listen,
+                max_position_error_um: f64::from(cli.max_position_error_um),
             };
             match runtime.block_on(serve(config)) {
                 Ok(()) => ExitCode::SUCCESS,
