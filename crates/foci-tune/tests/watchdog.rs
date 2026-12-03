@@ -130,11 +130,18 @@ async fn watch_frames_ignores_another_channel_and_another_serial() {
 #[tokio::test]
 async fn watch_frames_restarts_its_count_after_lag() {
     let (tx, rx) = broadcast::channel(4);
+    let mut lagged = 0u64;
+    let mut fut = Box::pin(watch_frames(rx, "A", 0, 40.0, LIMIT, |n| lagged += n));
+    // Three over-limit frames are consumed, so the run is 3 when the lag arrives.
+    for _ in 0..3 {
+        tx.send(("A".to_string(), critical(0, OVER))).unwrap();
+    }
+    assert!(timeout(WAIT, &mut fut).await.is_err());
+    // Ten frames into a capacity of four while unpolled: six are lost, four survive.
+    // Without the restart the run would be 3 + 4 = 7 and trip here.
     for _ in 0..10 {
         tx.send(("A".to_string(), critical(0, OVER))).unwrap();
     }
-    let mut lagged = 0u64;
-    let mut fut = Box::pin(watch_frames(rx, "A", 0, 40.0, LIMIT, |n| lagged += n));
     assert!(timeout(WAIT, &mut fut).await.is_err());
     tx.send(("A".to_string(), critical(0, OVER))).unwrap();
     let trip = timeout(WAIT, &mut fut)
