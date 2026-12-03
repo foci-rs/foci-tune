@@ -23,6 +23,7 @@ use foci_tune::pattern::Pattern;
 use foci_tune::stimulus::RunKind;
 use foci_tune::store::Store;
 use foci_tune::trace::{FrameSource, pump_source};
+use foci_tune::watchdog::DEFAULT_MAX_POSITION_ERROR_UM;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::{Notify, broadcast};
@@ -91,6 +92,8 @@ pub struct Profile {
     pub drop_flag: bool,
     pub sequence_jump: bool,
     pub burst: usize,
+    /// Position error in protocol units on the channel the run does not declare.
+    pub other_error: i32,
 }
 
 impl Default for Profile {
@@ -102,9 +105,13 @@ impl Default for Profile {
             drop_flag: false,
             sequence_jump: false,
             burst: 0,
+            other_error: 0,
         }
     }
 }
+
+/// Position error in protocol units of the frames streamed before a run's baseline.
+pub const STREAMING_ERROR: i32 = 20_000;
 
 pub type Drift = Box<dyn FnOnce(&mut Channel) + Send>;
 
@@ -133,6 +140,9 @@ pub struct Sim {
     /// Applied to the channel when the critical trace mode is requested, as another client's
     /// write landing between the confirmed writes and the baseline.
     pub drift: Option<Drift>,
+    /// Makes the board emit over-limit critical frames when gains are written, before the
+    /// run's baseline.
+    pub streaming_before_run: bool,
 }
 
 impl Default for Sim {
@@ -161,6 +171,7 @@ impl Default for Sim {
             lag_by_velocity_p: HashMap::new(),
             unconfirmed_velocity_p: Vec::new(),
             drift: None,
+            streaming_before_run: false,
         }
     }
 }
@@ -414,9 +425,18 @@ impl Board {
                     (float(script, "POSITION_P") * 256.0).round() as i32,
                     (float(script, "POSITION_I") * 4096.0).round() as i32,
                 ];
-                let frame = Self::control(&mut sim, channel, 1);
+                let mut frames = Vec::new();
+                if sim.streaming_before_run {
+                    for _ in 0..10 {
+                        let (seq, ticks) = Self::next(&mut sim);
+                        let mut payload = critical_payload(0, 0, 0);
+                        payload[8..12].copy_from_slice(&STREAMING_ERROR.to_le_bytes());
+                        frames.push(frame_bytes(25, 1, 0, (1, channel), seq, ticks, &payload));
+                    }
+                }
+                frames.push(Self::control(&mut sim, channel, 1));
                 drop(sim);
-                self.emit(vec![frame]);
+                self.emit(frames);
             }
         } else if script.starts_with("FOCI_SET_FILTERS") {
             let mut sim = self.sim.lock().unwrap();
@@ -542,6 +562,8 @@ impl Board {
             ));
             let still = 500 + if n == middle { profile.other_range } else { 0 };
             let (seq, ticks) = Self::next(&mut sim);
+            let mut other_payload = critical_payload(500, still, 0);
+            other_payload[8..12].copy_from_slice(&profile.other_error.to_le_bytes());
             out.push(frame_bytes(
                 25,
                 1,
@@ -549,7 +571,7 @@ impl Board {
                 (1, other),
                 seq,
                 ticks,
-                &critical_payload(500, still, 0),
+                &other_payload,
             ));
             if n == middle && (probe || profile.sequence_jump) {
                 let c = &mut sim.channels[usize::from(declared)];
@@ -589,6 +611,7 @@ pub fn fast_config() -> EngineConfig {
         min_free_bytes: 0,
         loss_poll: Duration::from_millis(10),
         shutdown_notice: Duration::from_millis(300),
+        max_position_error_um: DEFAULT_MAX_POSITION_ERROR_UM,
     }
 }
 
@@ -611,6 +634,10 @@ pub struct Options {
     pub frames_capacity: usize,
     pub homed: &'static str,
     pub b_echoes: bool,
+    /// Overrides the engine's position-error limit in micrometres.
+    pub max_position_error_um: Option<f64>,
+    /// Makes board A emit over-limit critical frames while a run sets up, before its baseline.
+    pub streaming_before_run: bool,
 }
 
 impl Default for Options {
@@ -625,6 +652,8 @@ impl Default for Options {
             frames_capacity: 1 << 16,
             homed: "xyz",
             b_echoes: false,
+            max_position_error_um: None,
+            streaming_before_run: false,
         }
     }
 }
@@ -686,8 +715,15 @@ pub async fn rig_with(o: Options) -> Rig {
     let live = Arc::new(Mutex::new(LiveState::default()));
     let (frames, _) = broadcast::channel(o.frames_capacity);
     let stop = Arc::new(AtomicBool::new(false));
+    let mut config = o.config;
+    if let Some(limit) = o.max_position_error_um {
+        config.max_position_error_um = limit;
+    }
     let a = Board::new(SERIAL_A, &live, &frames, &stop, o.open_a);
     let b = Board::new(SERIAL_B, &live, &frames, &stop, true);
+    if o.streaming_before_run {
+        a.sim(|s| s.streaming_before_run = true);
+    }
     if let Some(hz) = o.initial_hz_a {
         a.announce(hz);
     }
@@ -737,7 +773,7 @@ pub async fn rig_with(o: Options) -> Rig {
             live.clone(),
             frames.clone(),
             store.clone(),
-            o.config,
+            config,
         )
         .unwrap(),
     );

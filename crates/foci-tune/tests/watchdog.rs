@@ -4,6 +4,7 @@ mod rig;
 use std::time::Duration;
 
 use bytes::Bytes;
+use foci_tune::engine::EngineConfig;
 use foci_tune::watchdog::{PositionTrip, PositionWatch, position_error_um, watch_frames};
 use tokio::sync::broadcast;
 use tokio::time::timeout;
@@ -158,4 +159,21 @@ async fn watch_frames_never_returns_when_the_sender_closes() {
     drop(tx);
     let out = timeout(WAIT, watch_frames(rx, "A", 0, 40.0, LIMIT, |_| {})).await;
     assert!(out.is_err());
+}
+
+#[test]
+fn an_engine_limit_that_is_nan_zero_or_too_large_is_invalid() {
+    let with = |v: f64| {
+        EngineConfig {
+            max_position_error_um: v,
+            ..EngineConfig::default()
+        }
+        .validate()
+    };
+    for bad in [f64::NAN, 0.0, -1.0, 5000.1] {
+        assert!(with(bad).is_err(), "{bad}");
+    }
+    for good in [1.0, 2000.0, 5000.0] {
+        assert!(with(good).is_ok(), "{good}");
+    }
 }

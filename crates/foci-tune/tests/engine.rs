@@ -1559,3 +1559,95 @@ fn damping_outcome_serialises_with_a_status_tag() {
         assert_eq!(back, outcome);
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_divergent_run_is_stopped_with_an_emergency_stop_and_a_note() {
+    let rig = rig().await;
+    rig.fake
+        .script_emergency_stop(None, Duration::ZERO, Some(Duration::ZERO));
+    rig.a.sim(|s| {
+        s.lag_by_velocity_p.insert(841, 8000);
+    });
+    let ids = rig
+        .engine
+        .submit_ladder(rig.ladder(tracking(), "velocity_p", &[841.0, 941.0, 1041.0], 1))
+        .await
+        .unwrap();
+
+    let first = rig.finish(&ids[0]).await;
+
+    assert_eq!(first.state, RunState::Killed);
+    assert_eq!(rig.fake.emergency_stops(), 1);
+    assert_eq!(rig.run(&ids[1]).state, RunState::Aborted);
+    assert_eq!(rig.run(&ids[2]).state, RunState::Aborted);
+    assert!(
+        first
+            .notes
+            .iter()
+            .any(|n| n.contains("position error") && n.contains("2000 um")),
+        "{:?}",
+        first.notes
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_below_the_limit_is_not_stopped() {
+    let rig = rig().await;
+    rig.a.sim(|s| {
+        s.lag_by_velocity_p.insert(841, 3000);
+    });
+
+    let run = rig.run_once(tracking()).await;
+
+    assert_eq!(run.state, RunState::Done, "{:?}", run.verification);
+    assert_eq!(rig.fake.emergency_stops(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn error_on_the_other_channel_does_not_stop_a_run() {
+    let rig = rig().await;
+    rig.a.sim(|s| {
+        s.profile = Profile {
+            other_error: 8000,
+            ..Profile::default()
+        };
+    });
+
+    let run = rig.run_once(tracking()).await;
+
+    assert_eq!(run.state, RunState::Done, "{:?}", run.verification);
+    assert_eq!(rig.fake.emergency_stops(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_limit_comes_from_the_engine_config() {
+    let rig = rig_with(Options {
+        max_position_error_um: Some(1000.0),
+        ..Options::default()
+    })
+    .await;
+    rig.fake
+        .script_emergency_stop(None, Duration::ZERO, Some(Duration::ZERO));
+    rig.a.sim(|s| {
+        s.lag_by_velocity_p.insert(841, 3000);
+    });
+
+    let run = rig.run_once(tracking()).await;
+
+    assert_eq!(run.state, RunState::Killed);
+    assert_eq!(rig.fake.emergency_stops(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn critical_frames_during_setup_do_not_arm_the_watchdog() {
+    let rig = rig_with(Options {
+        streaming_before_run: true,
+        ..Options::default()
+    })
+    .await;
+
+    let run = rig.run_once(tracking()).await;
+
+    assert_eq!(run.state, RunState::Done, "{:?}", run.verification);
+    assert_eq!(rig.fake.emergency_stops(), 0);
+}

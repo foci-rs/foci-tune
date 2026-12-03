@@ -41,6 +41,9 @@ use crate::steppers::{BedLimits, Stepper, derive_steppers};
 use crate::stimulus::{RunKind, compose, feedforward_reset_line, velocity_limit_line};
 use crate::store::{Store, build_series};
 use crate::verify_run::{Window, first_failure, verify};
+use crate::watchdog::{
+    DEFAULT_MAX_POSITION_ERROR_UM, MAX_POSITION_ERROR_UM, PositionTrip, watch_frames,
+};
 
 const GAINS_REQUEST: u8 = 1;
 const FILTER_REQUESTS: [(u8, &str); 4] =
@@ -71,6 +74,25 @@ pub struct EngineConfig {
     /// How long a failed run waits for a Klipper shutdown report, which can trail the reply
     /// of the command the shutdown failed.
     pub shutdown_notice: Duration,
+    /// Position error in micrometres that, held for several consecutive frames while a run is
+    /// recording, stops the run with an emergency stop.
+    pub max_position_error_um: f64,
+}
+
+impl EngineConfig {
+    /// Checks the position-error limit: finite, above zero and at most
+    /// [`MAX_POSITION_ERROR_UM`].
+    pub fn validate(&self) -> Result<(), String> {
+        let limit = self.max_position_error_um;
+        if limit.is_finite() && limit > 0.0 && limit <= MAX_POSITION_ERROR_UM {
+            Ok(())
+        } else {
+            Err(format!(
+                "the position error limit must be above 0 and at most {MAX_POSITION_ERROR_UM} um, \
+                 got {limit}"
+            ))
+        }
+    }
 }
 
 impl Default for EngineConfig {
@@ -85,6 +107,7 @@ impl Default for EngineConfig {
             min_free_bytes: 200_000_000,
             loss_poll: Duration::from_millis(50),
             shutdown_notice: Duration::from_secs(1),
+            max_position_error_um: DEFAULT_MAX_POSITION_ERROR_UM,
         }
     }
 }
@@ -389,6 +412,7 @@ enum Outcome {
     Recorded,
     Failed(String),
     Killed,
+    Diverged(PositionTrip),
 }
 
 #[derive(Default)]
@@ -400,6 +424,8 @@ struct RunCtx {
     script_ok: bool,
     /// The velocity limit to put back when the script carrying a raise did not finish.
     velocity_restore: Option<f64>,
+    /// Notified once the baseline is confirmed, which is when the position watchdog starts.
+    armed: Arc<Notify>,
 }
 
 struct Recorded {
@@ -826,6 +852,9 @@ impl<M: MoonrakerApi + 'static> Engine<M> {
         store: Store,
         config: EngineConfig,
     ) -> io::Result<Self> {
+        config
+            .validate()
+            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let unconfirmed_kill = reconcile(&store)?
             .into_iter()
             .rfind(|(_, run)| run.state == RunState::KillUnconfirmed)
@@ -1971,6 +2000,7 @@ impl<M: MoonrakerApi + 'static> Shared<M> {
         baseline_matches(&req.gains, &req.filters, &found)?;
 
         self.set_state(RunState::Recording);
+        ctx.armed.notify_one();
         self.set_state(RunState::Moving);
         ctx.velocity_restore = stimulus.velocity_raise.map(|r| r.restore_mm_s);
         self.send_stimulus(&stimulus.gcode, ctx).await?;
@@ -2259,6 +2289,7 @@ impl<M: MoonrakerApi + 'static> Shared<M> {
             }
         };
         let mut ctx = RunCtx::default();
+        let armed = ctx.armed.clone();
         let outcome = if self.kill_engaged() {
             Outcome::Killed
         } else {
@@ -2266,12 +2297,38 @@ impl<M: MoonrakerApi + 'static> Shared<M> {
                 biased;
                 _ = kill_rx.changed() => Outcome::Killed,
                 reason = self.watch_loss(&resolved.stepper.serial) => Outcome::Failed(reason),
+                trip = async {
+                    armed.notified().await;
+                    let mut lagged = false;
+                    watch_frames(
+                        self.frames.subscribe(),
+                        &resolved.stepper.serial,
+                        resolved.stepper.channel,
+                        resolved.stepper.motor_rotation_distance_mm,
+                        self.config.max_position_error_um,
+                        |n| {
+                            if !std::mem::replace(&mut lagged, true) {
+                                self.note(format!("position watch missed {n} frames"));
+                            }
+                        },
+                    )
+                    .await
+                } => Outcome::Diverged(trip),
                 r = self.sequence(&id, &request, &resolved, &mut ctx) => match r {
                     Ok(()) => Outcome::Recorded,
                     Err(reason) => Outcome::Failed(reason),
                 },
             }
         };
+        if let Outcome::Diverged(trip) = &outcome
+            && !self.kill_engaged()
+        {
+            self.note(format!(
+                "position error {:.0} um exceeded {:.0} um on {} consecutive frames",
+                trip.error_um, trip.limit_um, trip.frames
+            ));
+            self.kill().await;
+        }
         let killed = self.kill_engaged() || matches!(outcome, Outcome::Killed);
         let record = match ctx.recorder.take() {
             Some(recorder) => Some(recorder.finish().await),
@@ -2289,7 +2346,7 @@ impl<M: MoonrakerApi + 'static> Shared<M> {
             None => {}
         }
         let state = match (killed, outcome) {
-            (true, _) | (false, Outcome::Killed) => None,
+            (true, _) | (false, Outcome::Killed | Outcome::Diverged(_)) => None,
             (false, Outcome::Failed(reason)) => {
                 self.await_shutdown_notice().await;
                 if self.kill_engaged() {
