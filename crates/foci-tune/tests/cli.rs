@@ -316,35 +316,50 @@ fn setup_without_sudo_or_user_fails_and_changes_nothing() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
 
-fn check_with_limit(value: &str) -> assert_cmd::assert::Assert {
+fn with_limit_then_help(value: &str) -> assert_cmd::assert::Assert {
     Command::cargo_bin("foci-tune")
         .unwrap()
-        .args(["--max-position-error-um", value, "--check"])
+        .args(["--max-position-error-um", value, "--help"])
         .assert()
 }
 
 #[test]
 fn a_limit_of_zero_is_refused() {
-    check_with_limit("0")
+    with_limit_then_help("0")
         .failure()
-        .stderr(predicates::str::contains("max-position-error-um"));
+        .stderr(predicates::str::contains("invalid value"))
+        .stderr(predicates::str::contains("is not in 1..=5000"));
 }
 
 #[test]
 fn a_limit_above_the_maximum_is_refused() {
-    check_with_limit("5001")
+    with_limit_then_help("5001")
         .failure()
-        .stderr(predicates::str::contains("max-position-error-um"));
+        .stderr(predicates::str::contains("invalid value"))
+        .stderr(predicates::str::contains("is not in 1..=5000"));
 }
 
 #[test]
 fn a_non_numeric_limit_is_refused() {
-    check_with_limit("lots")
+    with_limit_then_help("lots")
         .failure()
-        .stderr(predicates::str::contains("max-position-error-um"));
+        .stderr(predicates::str::contains("invalid value 'lots'"));
 }
 
 #[test]
-fn a_limit_inside_the_range_is_accepted() {
-    check_with_limit("3000").success();
+fn limits_at_and_inside_the_range_are_accepted() {
+    for value in ["1", "3000", "5000"] {
+        with_limit_then_help(value).success();
+    }
+}
+
+#[test]
+fn the_help_default_matches_the_watchdog_default() {
+    assert_eq!(foci_tune::watchdog::DEFAULT_MAX_POSITION_ERROR_UM, 2000.0);
+    Command::cargo_bin("foci-tune")
+        .unwrap()
+        .arg("--help")
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("[default: 2000]"));
 }
