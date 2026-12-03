@@ -1,11 +1,16 @@
 mod fake_moonraker;
 mod rig;
 
+use std::io;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
-use foci_tune::engine::EngineConfig;
+use foci_tune::engine::{Engine, EngineConfig};
+use foci_tune::live::LiveState;
+use foci_tune::store::Store;
 use foci_tune::watchdog::{PositionTrip, PositionWatch, position_error_um, watch_frames};
+use tempfile::TempDir;
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 
@@ -176,4 +181,27 @@ fn an_engine_limit_that_is_nan_zero_or_too_large_is_invalid() {
     for good in [1.0, 2000.0, 5000.0] {
         assert!(with(good).is_ok(), "{good}");
     }
+}
+
+#[tokio::test]
+async fn engine_start_refuses_an_invalid_position_error_limit() {
+    let rig = rig::rig().await;
+    let start = |limit: f64| {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(dir.path().to_owned()).unwrap();
+        let config = EngineConfig {
+            max_position_error_um: limit,
+            ..rig::fast_config()
+        };
+        let live = Arc::new(Mutex::new(LiveState::default()));
+        let (frames, _) = broadcast::channel(4);
+        Engine::start(rig.client.clone(), live, frames, store, config).map(|_engine| dir)
+    };
+    for bad in [f64::NAN, f64::INFINITY, 0.0, 5000.1] {
+        let err = start(bad)
+            .err()
+            .unwrap_or_else(|| panic!("{bad} was accepted"));
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{bad}");
+    }
+    assert!(start(5000.0).is_ok());
 }

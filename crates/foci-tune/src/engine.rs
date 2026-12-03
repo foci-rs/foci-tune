@@ -843,8 +843,10 @@ impl<M: MoonrakerApi + 'static> Engine<M> {
     /// state. Must be called inside a tokio runtime.
     ///
     /// # Errors
-    /// I/O errors from reconciling the store, and an unreadable lock file: a lock whose
-    /// snapshot is unknown can never be cleared, so the engine does not start without it.
+    /// [`io::ErrorKind::InvalidInput`] when `config.max_position_error_um` fails
+    /// [`EngineConfig::validate`]. I/O errors from reconciling the store, and an unreadable
+    /// lock file: a lock whose snapshot is unknown can never be cleared, so the engine does
+    /// not start without it.
     pub fn start(
         moonraker: Arc<M>,
         live: Arc<Mutex<LiveState>>,
