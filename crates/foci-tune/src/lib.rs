@@ -24,4 +24,5 @@ pub mod trace;
 pub mod tune;
 pub mod verify;
 pub mod verify_run;
+pub mod watchdog;
 pub mod ws;
