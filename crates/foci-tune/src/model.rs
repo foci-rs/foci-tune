@@ -490,6 +490,36 @@ pub enum FitOutcome {
     },
 }
 
+impl FitOutcome {
+    /// The fit this outcome records, rebuilt so its curve can be evaluated again.
+    ///
+    /// Returns `None` for a failed fit.
+    pub fn damped_fit(&self) -> Option<DampedFit> {
+        match *self {
+            Self::Fit {
+                damped_hz,
+                zeta,
+                amplitude,
+                phase,
+                offset,
+                tau_s,
+                residual_rms,
+                admissible_starts,
+            } => Some(DampedFit {
+                damped_hz,
+                zeta,
+                amplitude,
+                phase,
+                offset,
+                tau_s,
+                residual_rms,
+                admissible_starts,
+            }),
+            Self::Failed { .. } => None,
+        }
+    }
+}
+
 impl From<&Result<DampedFit, FitError>> for FitOutcome {
     fn from(r: &Result<DampedFit, FitError>) -> Self {
         match r {
@@ -923,4 +953,34 @@ pub struct Series {
     pub decimation: u32,
     /// One entry per channel with critical frames.
     pub channels: Vec<ChannelPlot>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_fit_round_trips_to_the_same_curve() {
+        let fit = DampedFit {
+            damped_hz: 12.0,
+            zeta: 0.3,
+            amplitude: 1.1,
+            phase: 0.2,
+            offset: -0.4,
+            tau_s: 0.05,
+            residual_rms: 0.01,
+            admissible_starts: 7,
+        };
+
+        let rebuilt = FitOutcome::from(&Ok(fit.clone()))
+            .damped_fit()
+            .expect("a converged fit rebuilds");
+
+        assert_eq!(rebuilt, fit);
+        assert_eq!(rebuilt.value_at(0.013), fit.value_at(0.013));
+        let failed = FitOutcome::Failed {
+            reason: "fit did not converge".to_owned(),
+        };
+        assert_eq!(failed.damped_fit(), None);
+    }
 }
