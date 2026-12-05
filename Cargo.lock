@@ -474,6 +474,7 @@ dependencies = [
 [[package]]
 name = "foci-trace-capture"
 version = "0.1.0"
+source = "git+https://github.com/foci-rs/foci-trace#2dd692d269e58c2873152db2bc96a3b600b26543"
 dependencies = [
  "libc",
  "structured-zstd",
@@ -483,6 +484,7 @@ dependencies = [
 [[package]]
 name = "foci-trace-proto"
 version = "0.1.0"
+source = "git+https://github.com/foci-rs/foci-trace#2dd692d269e58c2873152db2bc96a3b600b26543"
 dependencies = [
  "bytes",
  "thiserror",
@@ -491,6 +493,7 @@ dependencies = [
 [[package]]
 name = "foci-trace-usb"
 version = "0.1.0"
+source = "git+https://github.com/foci-rs/foci-trace#2dd692d269e58c2873152db2bc96a3b600b26543"
 dependencies = [
  "bytes",
  "foci-trace-proto",
