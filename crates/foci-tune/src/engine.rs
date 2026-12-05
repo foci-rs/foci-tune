@@ -2201,6 +2201,7 @@ impl<M: MoonrakerApi + 'static> Shared<M> {
             Err(e) => return RunState::Failed(format!("capture cannot be analysed: {e}")),
         };
         let reason = first_failure(&verification).map(str::to_owned);
+        let declared_probe = metrics.declared_probe().map(|(c, r)| (c, r.clone()));
         self.update_run(|run| {
             run.stream = Some(stream);
             run.regime = regime.clone();
@@ -2213,7 +2214,8 @@ impl<M: MoonrakerApi + 'static> Shared<M> {
             let path = summary.path.clone();
             let kind = req.kind.clone();
             let series = tokio::task::spawn_blocking(move || {
-                build_series(&path, &Regime::from(&regime), &kind)
+                let declared = declared_probe.as_ref().map(|(c, r)| (*c, r));
+                build_series(&path, &Regime::from(&regime), &kind, declared)
             })
             .await;
             let written = match series {

@@ -775,6 +775,14 @@ pub struct Metrics {
 }
 
 impl Metrics {
+    /// The declared channel and its probe record, when the analysis produced one.
+    pub fn declared_probe(&self) -> Option<(u8, &ProbeRecord)> {
+        self.channels
+            .iter()
+            .find(|c| c.declared)
+            .and_then(|c| c.probe.as_ref().map(|p| (c.channel, p)))
+    }
+
     /// Metrics holding one declared channel with tracking and probe results.
     pub fn for_tracking_and_probe(
         channel: u8,

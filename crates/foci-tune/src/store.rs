@@ -21,8 +21,8 @@ use serde::de::DeserializeOwned;
 
 pub use crate::model::new_id;
 use crate::model::{
-    ChannelPlot, EnsemblePlot, FitOutcome, Lock, ProbePlot, PsdPlot, Run, RunId, RunState,
-    SERIES_FORMAT_VERSION, Series, Session, SessionId, TuneId,
+    ChannelPlot, EnsemblePlot, FitOutcome, Lock, Metrics, ProbePlot, ProbeRecord, PsdPlot, Run,
+    RunId, RunState, SERIES_FORMAT_VERSION, Series, Session, SessionId, TuneId,
 };
 use crate::stimulus::RunKind;
 use crate::tune::Tune;
@@ -507,6 +507,7 @@ impl Store {
             &self.capture_path(session, run),
             &Regime::from(regime),
             &record.request.kind,
+            record.metrics.as_ref().and_then(Metrics::declared_probe),
         )?;
         self.write_series(session, run, &series)?;
         Ok(series)
@@ -556,11 +557,12 @@ fn plot(v: &[f64], step: usize) -> Vec<Option<f64>> {
         .collect()
 }
 
-fn ensemble_plot(e: &Ensemble, dt_s: f64) -> EnsemblePlot {
-    let result = fit_damped(&e.mean, dt_s);
-    let fit = match FitOutcome::from(&result) {
-        FitOutcome::Fit { .. } => result.ok(),
-        FitOutcome::Failed { .. } => None,
+/// Plots one ensemble with its fitted curve: from `stored` when the run's analysis already
+/// fitted this ensemble, otherwise by fitting it here.
+fn ensemble_plot(e: &Ensemble, dt_s: f64, stored: Option<&FitOutcome>) -> EnsemblePlot {
+    let fit = match stored {
+        Some(outcome) => outcome.damped_fit(),
+        None => FitOutcome::from(&fit_damped(&e.mean, dt_s)).damped_fit(),
     };
     EnsemblePlot {
         edges: e.edges,
@@ -576,15 +578,15 @@ fn ensemble_plot(e: &Ensemble, dt_s: f64) -> EnsemblePlot {
     }
 }
 
-fn probe_plot(s: &ChannelSeries) -> ProbePlot {
+fn probe_plot(s: &ChannelSeries, stored: Option<&ProbeRecord>) -> ProbePlot {
     let e = probe_ensembles(s);
     ProbePlot {
         t_s: (0..e.velocity.mean.len())
             .map(|k| k as f64 * e.dt_s)
             .collect(),
-        velocity: ensemble_plot(&e.velocity, e.dt_s),
-        torque: ensemble_plot(&e.torque, e.dt_s),
-        position_error: ensemble_plot(&e.position_error, e.dt_s),
+        velocity: ensemble_plot(&e.velocity, e.dt_s, stored.map(|r| &r.velocity)),
+        torque: ensemble_plot(&e.torque, e.dt_s, stored.map(|r| &r.torque)),
+        position_error: ensemble_plot(&e.position_error, e.dt_s, stored.map(|r| &r.position_error)),
     }
 }
 
@@ -595,7 +597,16 @@ fn probe_plot(s: &ChannelSeries) -> ProbePlot {
 /// # Errors
 /// [`StoreError::Capture`] when the file cannot be read or decompressed or holds no decodable
 /// critical frame.
-pub fn build_series(path: &Path, regime: &Regime, kind: &RunKind) -> Result<Series, StoreError> {
+///
+/// `declared` is the declared channel and its probe record from the run's analysis; that
+/// channel's curves are drawn from the record's fits. Every other channel is plotted with the
+/// declared channel's regime, which its analysis did not use, so its ensembles are fitted here.
+pub fn build_series(
+    path: &Path,
+    regime: &Regime,
+    kind: &RunKind,
+    declared: Option<(u8, &ProbeRecord)>,
+) -> Result<Series, StoreError> {
     let capture = read_capture(path).map_err(|e| StoreError::Capture(e.to_string()))?;
     let mut by_channel: BTreeMap<u8, Vec<(FrameHeader, Critical)>> = BTreeMap::new();
     for record in capture.firmware_frames() {
@@ -624,7 +635,10 @@ pub fn build_series(path: &Path, regime: &Regime, kind: &RunKind) -> Result<Seri
                 velocity_mm_s: plot(&s.velocity_mm_s, step),
                 torque: plot(&torque, step),
                 ff_offset: plot(&ff, step),
-                probe: probe.then(|| probe_plot(&s)),
+                probe: probe.then(|| {
+                    let stored = declared.filter(|(c, _)| *c == channel).map(|(_, r)| r);
+                    probe_plot(&s, stored)
+                }),
                 torque_psd: probe.then(|| torque_psd(&s)).flatten().map(|p| PsdPlot {
                     power: plot(&p.power, 1),
                     freq_hz: p.freq_hz,

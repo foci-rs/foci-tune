@@ -1,18 +1,21 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
 use foci_tune::capture::Capture;
 use foci_tune::model::{
-    CaptureInfo, ChannelBaseline, ControlSnapshot, FORMAT_VERSION, Filters, FitOutcome, Gains,
-    Metrics, ProbeRecord, Run, RunId, RunRegime, RunRequest, RunState, SERIES_FORMAT_VERSION,
-    Session, SessionId, TrackingRecord, Verification, VerificationCheck,
+    CaptureInfo, ChannelBaseline, ControlSnapshot, EnsemblePlot, FORMAT_VERSION, Filters,
+    FitOutcome, Gains, Metrics, ProbeRecord, Run, RunId, RunRegime, RunRequest, RunState,
+    SERIES_FORMAT_VERSION, Session, SessionId, TrackingRecord, Verification, VerificationCheck,
 };
 use foci_tune::pattern::Pattern;
+use foci_tune::run_analysis::{AnalysisInput, analyze, decode_capture, stimulus_window};
 use foci_tune::stimulus::RunKind;
-use foci_tune::store::{Store, StoreError, new_id, write_json_atomic};
+use foci_tune::store::{Store, StoreError, build_series, new_id, write_json_atomic};
 use foci_tune_analysis::fit::{DampedFit, FitError};
 use foci_tune_analysis::probe::{EdgeDampingError, ProbeMetrics};
 use foci_tune_analysis::tracking::TrackingMetrics;
+use foci_tune_analysis::units::Regime;
 use serde::ser::{Error as _, Serialize, Serializer};
 
 const CLOCK: u32 = 260_000_000;
@@ -410,6 +413,141 @@ fn series_regenerates_from_the_capture_when_missing() {
 
     let again = store.series(&sid, &rid).unwrap();
     assert_eq!(again, series);
+}
+
+const PROBE_EDGES: usize = 20;
+const PROBE_SPEED_MM_S: f64 = 100.0;
+
+/// A probe run with a [`PROBE_EDGES`]-edge capture and `metrics` in its record, stored with no
+/// series.
+fn probe_run_with(store: &Store, metrics: Option<Metrics>) -> (SessionId, RunId, Run) {
+    let sid = store.new_session(&session()).unwrap();
+    let rid = RunId::generate(UNIX_EPOCH + Duration::from_secs(1_793_382_400));
+    let mut record = run(&sid, &rid);
+    record.request.kind = RunKind::Probe {
+        speed_mm_s: PROBE_SPEED_MM_S,
+        high_gain: 1.3,
+        segments_between_toggles: 3,
+        strokes: 8,
+    };
+    record.metrics = metrics;
+    store.write_run(&sid, &record).unwrap();
+    write_probe_capture(&store.capture_path(&sid, &rid), PROBE_EDGES);
+    (sid, rid, record)
+}
+
+/// A converged fit far from the fixture's 150 Hz ring, so a refit could not reproduce it.
+fn hand_made_fit() -> FitOutcome {
+    FitOutcome::Fit {
+        damped_hz: 3.0,
+        zeta: 0.5,
+        amplitude: 2.0,
+        phase: 0.0,
+        offset: 0.0,
+        tau_s: 0.1,
+        residual_rms: 0.0,
+        admissible_starts: 24,
+    }
+}
+
+fn probe_record(
+    velocity: FitOutcome,
+    torque: FitOutcome,
+    position_error: FitOutcome,
+) -> ProbeRecord {
+    ProbeRecord {
+        velocity,
+        torque,
+        position_error,
+        edges: PROBE_EDGES,
+        stderr_at_peak: None,
+        torque_psd_peak_hz: None,
+        damping: None,
+    }
+}
+
+fn assert_curve_is(plot: &EnsemblePlot, t_s: &[f64], outcome: &FitOutcome) {
+    let fit = outcome.damped_fit().expect("a converged outcome");
+    let curve = plot.fit.as_ref().expect("a curve is drawn");
+    let drawn: Vec<(usize, f64)> = curve
+        .iter()
+        .enumerate()
+        .filter_map(|(k, v)| v.map(|v| (k, v)))
+        .collect();
+    assert!(drawn.len() > 40, "the fit range is drawn");
+    for (k, v) in drawn {
+        let expected = fit.value_at(t_s[k]);
+        assert!(
+            (v - expected).abs() < 1e-12,
+            "sample {k}: drawn {v}, stored fit {expected}"
+        );
+    }
+}
+
+#[test]
+fn the_declared_channel_draws_its_stored_fits() {
+    let (_d, store) = store();
+    let stored = probe_record(hand_made_fit(), hand_made_fit(), hand_made_fit());
+    let metrics = Metrics::for_tracking_and_probe(0, Vec::new(), Some(stored));
+    let (sid, rid, _) = probe_run_with(&store, Some(metrics));
+
+    let series = store.series(&sid, &rid).unwrap();
+
+    let probe = series.channels[0].probe.as_ref().expect("probe ensembles");
+    assert_curve_is(&probe.velocity, &probe.t_s, &hand_made_fit());
+    assert_curve_is(&probe.torque, &probe.t_s, &hand_made_fit());
+    assert_curve_is(&probe.position_error, &probe.t_s, &hand_made_fit());
+}
+
+#[test]
+fn a_failed_stored_fit_draws_no_curve() {
+    let (_d, store) = store();
+    let failed = FitOutcome::Failed {
+        reason: "fit did not converge".to_owned(),
+    };
+    let stored = probe_record(failed, hand_made_fit(), hand_made_fit());
+    let metrics = Metrics::for_tracking_and_probe(0, Vec::new(), Some(stored));
+    let (sid, rid, _) = probe_run_with(&store, Some(metrics));
+
+    let series = store.series(&sid, &rid).unwrap();
+
+    let probe = series.channels[0].probe.as_ref().expect("probe ensembles");
+    assert!(
+        probe.velocity.fit.is_none(),
+        "a failed stored fit draws no curve"
+    );
+    assert_curve_is(&probe.torque, &probe.t_s, &hand_made_fit());
+}
+
+#[test]
+fn analysis_fits_draw_the_same_curves_as_the_refit() {
+    let (_d, store) = store();
+    let (sid, rid, record) = probe_run_with(&store, None);
+    let path = store.capture_path(&sid, &rid);
+    let regime = Regime::from(record.regime.as_ref().unwrap());
+    let decoded = decode_capture(&path).unwrap();
+    let regimes = HashMap::from([(0, regime.clone())]);
+    let input = AnalysisInput {
+        kind: &record.request.kind,
+        declared: 0,
+        frames: &decoded.frames,
+        regimes: &regimes,
+        applied_speeds: &[PROBE_SPEED_MM_S],
+    };
+    let metrics = analyze(&input, &stimulus_window(&input), &mut Vec::new());
+    let analysed = metrics.channels[0].probe.clone().expect("probe metrics");
+
+    let refit = build_series(&path, &regime, &record.request.kind, None).unwrap();
+    let reused = build_series(&path, &regime, &record.request.kind, Some((0, &analysed))).unwrap();
+
+    let (a, b) = (
+        refit.channels[0].probe.as_ref().unwrap(),
+        reused.channels[0].probe.as_ref().unwrap(),
+    );
+    assert!(a.velocity.fit.is_some(), "the fixture's ring fits");
+    assert_eq!(a.velocity.fit, b.velocity.fit);
+    assert_eq!(a.torque.fit, b.torque.fit);
+    assert_eq!(a.position_error.fit, b.position_error.fit);
 }
 
 #[test]
