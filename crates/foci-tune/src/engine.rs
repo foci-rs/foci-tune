@@ -22,6 +22,7 @@ use foci_tune_analysis::ladder::{
 use foci_tune_analysis::protocol::{ControlState, Frame, PROTOCOL_VERSION, decode_frame};
 use foci_tune_analysis::signals::{i_gain_param, p_gain_param};
 use foci_tune_analysis::units::Regime;
+use foci_tune_rules::gains::check_ladder_size;
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, broadcast, oneshot, watch};
@@ -169,7 +170,9 @@ pub enum Precondition {
     TuneLocked(String),
 }
 
-pub use foci_tune_rules::gains::{MAX_LADDER_REPEATS, MAX_LADDER_RUNS, MAX_LADDER_VALUES};
+pub use foci_tune_rules::gains::{
+    LadderSizeError, MAX_LADDER_REPEATS, MAX_LADDER_RUNS, MAX_LADDER_VALUES,
+};
 
 /// Why a ladder was not queued; nothing is queued in any of these cases.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -180,25 +183,9 @@ pub enum LadderRejected {
     /// The axis name is not one `parse_axis` accepts.
     #[error("unknown ladder axis {0}")]
     UnknownAxis(String),
-    /// No values or no repeats.
-    #[error("a ladder needs at least one value and one repeat")]
-    Empty,
-    /// The value list or the repeat count exceeds its ceiling.
-    #[error("{parameter} must be at most {max}")]
-    TooLarge {
-        /// `values` or `repeats`.
-        parameter: &'static str,
-        /// The ceiling.
-        max: usize,
-    },
-    /// Values times repeats exceeds [`MAX_LADDER_RUNS`].
-    #[error("a ladder queues at most {max} runs; this one would queue {runs}")]
-    TooManyRuns {
-        /// Runs the ladder would queue.
-        runs: usize,
-        /// The ceiling.
-        max: usize,
-    },
+    /// No values or no repeats, or more values, repeats or runs than a ladder may have.
+    #[error(transparent)]
+    Size(#[from] LadderSizeError),
     /// No control-state frame for the channel yet, so its PWM frequency is unknown.
     #[error("no control-state frame for the channel yet")]
     NoControlState,
@@ -911,28 +898,7 @@ impl<M: MoonrakerApi + 'static> Engine<M> {
     pub async fn submit_ladder(&self, req: LadderRequest) -> Result<Vec<RunId>, LadderRejected> {
         let s = &self.shared;
         let axis = parse_axis(&req.ladder.axis)?;
-        if req.ladder.values.is_empty() || req.ladder.repeats == 0 {
-            return Err(LadderRejected::Empty);
-        }
-        let (count, repeats) = (req.ladder.values.len(), req.ladder.repeats as usize);
-        if count > MAX_LADDER_VALUES {
-            return Err(LadderRejected::TooLarge {
-                parameter: "values",
-                max: MAX_LADDER_VALUES,
-            });
-        }
-        if repeats > MAX_LADDER_REPEATS {
-            return Err(LadderRejected::TooLarge {
-                parameter: "repeats",
-                max: MAX_LADDER_REPEATS,
-            });
-        }
-        if count * repeats > MAX_LADDER_RUNS {
-            return Err(LadderRejected::TooManyRuns {
-                runs: count * repeats,
-                max: MAX_LADDER_RUNS,
-            });
-        }
+        check_ladder_size(req.ladder.values.len(), req.ladder.repeats as usize)?;
         let (resolved, session, generation) = s.admit(&req.run).await?;
         lock(&s.live)
             .boards

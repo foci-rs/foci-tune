@@ -121,24 +121,6 @@ pub fn pid_gain_max_raw() -> i32 {
     PID_GAIN_MAX_RAW
 }
 
-/// Most values a ladder may list.
-#[wasm_bindgen(js_name = maxLadderValues)]
-pub fn max_ladder_values() -> usize {
-    gains::MAX_LADDER_VALUES
-}
-
-/// Most repeats per ladder value.
-#[wasm_bindgen(js_name = maxLadderRepeats)]
-pub fn max_ladder_repeats() -> usize {
-    gains::MAX_LADDER_REPEATS
-}
-
-/// Most runs one ladder may queue.
-#[wasm_bindgen(js_name = maxLadderRuns)]
-pub fn max_ladder_runs() -> usize {
-    gains::MAX_LADDER_RUNS
-}
-
 /// The raw velocity I seed that stands in for a zero one.
 #[wasm_bindgen(js_name = seedVelocityIRaw)]
 pub fn seed_velocity_i_raw() -> f64 {
@@ -159,6 +141,13 @@ pub fn ladder_field_errors(
         &input.to_rust()?,
         probe,
     ))?)
+}
+
+/// Why the service would refuse a ladder of this size, else null; see
+/// [`gains::ladder_size_problem`].
+#[wasm_bindgen(js_name = ladderSizeProblem, unchecked_return_type = "string | null")]
+pub fn ladder_size_problem(values: usize, repeats: f64) -> JsValue {
+    text_or_null(gains::ladder_size_problem(values, repeats))
 }
 
 /// The sentence refusing the first value outside the raw gain range, else null; see

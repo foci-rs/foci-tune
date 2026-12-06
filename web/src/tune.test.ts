@@ -237,6 +237,11 @@ describe("buildLadderRequest", () => {
     const r = buildLadderRequest(base, { axis: "velocity_p", text, repeats: 4, floor: 0.05, marginal: 0.08 });
     expect(r).toEqual({ ok: false, error: "a ladder queues at most 60 runs; this one would queue 80" });
   });
+
+  test("refuses zero repeats with the engine's sentence", () => {
+    const r = buildLadderRequest(base, { axis: "velocity_p", text: "800", repeats: 0, floor: 0.05, marginal: 0.08 });
+    expect(r).toEqual({ ok: false, error: "a ladder needs at least one value and one repeat" });
+  });
 });
 
 describe("live conversion", () => {

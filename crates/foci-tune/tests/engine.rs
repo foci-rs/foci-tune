@@ -4,8 +4,8 @@ mod rig;
 use std::time::{Duration, Instant};
 
 use foci_tune::engine::{
-    Engine, EngineConfig, LadderRejected, MAX_LADDER_REPEATS, MAX_LADDER_RUNS, MAX_LADDER_VALUES,
-    Precondition,
+    Engine, EngineConfig, LadderRejected, LadderSizeError, MAX_LADDER_REPEATS, MAX_LADDER_RUNS,
+    MAX_LADDER_VALUES, Precondition,
 };
 use foci_tune::model::{DampingOutcome, ProbeRecord, RunId, RunState};
 use foci_tune::moonraker::{KlippyState, MoonrakerApi};
@@ -1408,24 +1408,24 @@ async fn oversized_ladders_are_rejected_before_anything_is_queued() {
 
     assert_eq!(
         too_many,
-        Err(LadderRejected::TooLarge {
+        Err(LadderRejected::Size(LadderSizeError::TooLarge {
             parameter: "values",
             max: MAX_LADDER_VALUES
-        })
+        }))
     );
     assert_eq!(
         too_often,
-        Err(LadderRejected::TooLarge {
+        Err(LadderRejected::Size(LadderSizeError::TooLarge {
             parameter: "repeats",
             max: MAX_LADDER_REPEATS
-        })
+        }))
     );
     assert_eq!(
         too_long,
-        Err(LadderRejected::TooManyRuns {
+        Err(LadderRejected::Size(LadderSizeError::TooManyRuns {
             runs: MAX_LADDER_VALUES * 4,
             max: MAX_LADDER_RUNS
-        })
+        }))
     );
     assert!(rig.engine.is_idle());
     assert!(rig.store.scan().unwrap()[0].runs.is_empty());

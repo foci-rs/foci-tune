@@ -22,6 +22,7 @@ use foci_tune_analysis::ladder::PID_GAIN_MAX_RAW;
 use foci_tune_analysis::recommend::Extension;
 use foci_tune_analysis::units::POSITION_UNITS_PER_REV;
 use foci_tune_analysis::verdict::Gates;
+use foci_tune_rules::gains::LadderSizeError;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -174,10 +175,11 @@ impl From<LadderRejected> for ApiError {
         match e {
             LadderRejected::Precondition(p) => p.into(),
             LadderRejected::UnknownAxis(_) => Self::bad_field("axis", e.to_string()),
-            LadderRejected::Empty
-            | LadderRejected::OutOfRange(_)
-            | LadderRejected::TooManyRuns { .. } => Self::bad_field("values", e.to_string()),
-            LadderRejected::TooLarge { parameter, .. } => Self::bad_field(parameter, e.to_string()),
+            LadderRejected::Size(LadderSizeError::TooLarge { parameter, .. }) => {
+                Self::bad_field(parameter, e.to_string())
+            }
+            LadderRejected::Size(LadderSizeError::Empty | LadderSizeError::TooManyRuns { .. })
+            | LadderRejected::OutOfRange(_) => Self::bad_field("values", e.to_string()),
             LadderRejected::NoControlState => Self::new(StatusCode::CONFLICT, e.to_string()),
         }
     }

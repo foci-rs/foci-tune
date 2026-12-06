@@ -14,6 +14,74 @@ pub const MAX_LADDER_REPEATS: usize = 10;
 /// Most runs one ladder may queue, values times repeats.
 pub const MAX_LADDER_RUNS: usize = 60;
 
+/// A ladder request whose value list or repeat count the service refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum LadderSizeError {
+    /// No values or no repeats.
+    #[error("a ladder needs at least one value and one repeat")]
+    Empty,
+    /// The value list or the repeat count exceeds its ceiling.
+    #[error("{parameter} must be at most {max}")]
+    TooLarge {
+        /// `values` or `repeats`.
+        parameter: &'static str,
+        /// The ceiling.
+        max: usize,
+    },
+    /// Values times repeats exceeds [`MAX_LADDER_RUNS`].
+    #[error("a ladder queues at most {max} runs; this one would queue {runs}")]
+    TooManyRuns {
+        /// Runs the ladder would queue.
+        runs: usize,
+        /// The ceiling.
+        max: usize,
+    },
+}
+
+/// Checks a ladder request's size: at least one value and one repeat, at most
+/// [`MAX_LADDER_VALUES`] values, [`MAX_LADDER_REPEATS`] repeats and [`MAX_LADDER_RUNS`] runs.
+///
+/// # Errors
+///
+/// Returns the first [`LadderSizeError`] in that order.
+pub fn check_ladder_size(values: usize, repeats: usize) -> Result<(), LadderSizeError> {
+    if values == 0 || repeats == 0 {
+        return Err(LadderSizeError::Empty);
+    }
+    if values > MAX_LADDER_VALUES {
+        return Err(LadderSizeError::TooLarge {
+            parameter: "values",
+            max: MAX_LADDER_VALUES,
+        });
+    }
+    if repeats > MAX_LADDER_REPEATS {
+        return Err(LadderSizeError::TooLarge {
+            parameter: "repeats",
+            max: MAX_LADDER_REPEATS,
+        });
+    }
+    let runs = values * repeats;
+    if runs > MAX_LADDER_RUNS {
+        return Err(LadderSizeError::TooManyRuns {
+            runs,
+            max: MAX_LADDER_RUNS,
+        });
+    }
+    Ok(())
+}
+
+/// Why the service would refuse a ladder of `values` values and `repeats` repeats as typed, as a
+/// sentence; `None` when it would not. Repeats that are not a whole number are refused before
+/// [`check_ladder_size`].
+pub fn ladder_size_problem(values: usize, repeats: f64) -> Option<String> {
+    if !(repeats.is_finite() && repeats.fract() == 0.0 && repeats >= 0.0) {
+        return Some("repeats must be a whole number of at least 1".to_owned());
+    }
+    check_ladder_size(values, repeats as usize)
+        .err()
+        .map(|e| e.to_string())
+}
+
 /// The ladder fields as the operator typed them.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
@@ -515,6 +583,65 @@ mod tests {
             step_runs(LadderAxis::VelocityI, 0, &[400, 504], 2, 2),
             2 * 2 * 4 + 4
         );
+    }
+
+    #[test]
+    fn a_ladder_without_values_or_repeats_is_empty() {
+        assert_eq!(check_ladder_size(0, 2), Err(LadderSizeError::Empty));
+        assert_eq!(check_ladder_size(3, 0), Err(LadderSizeError::Empty));
+        assert_eq!(
+            LadderSizeError::Empty.to_string(),
+            "a ladder needs at least one value and one repeat"
+        );
+    }
+
+    #[test]
+    fn a_ladder_over_a_ceiling_names_the_parameter_and_its_ceiling() {
+        let too_many_values = check_ladder_size(MAX_LADDER_VALUES + 1, 1);
+        let too_many_repeats = check_ladder_size(1, MAX_LADDER_REPEATS + 1);
+
+        assert_eq!(
+            too_many_values.map_err(|e| e.to_string()),
+            Err("values must be at most 20".to_owned())
+        );
+        assert_eq!(
+            too_many_repeats.map_err(|e| e.to_string()),
+            Err("repeats must be at most 10".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_ladder_over_the_run_ceiling_names_its_run_count() {
+        let size = check_ladder_size(MAX_LADDER_VALUES, 4);
+
+        assert_eq!(
+            size,
+            Err(LadderSizeError::TooManyRuns {
+                runs: 80,
+                max: MAX_LADDER_RUNS
+            })
+        );
+        assert_eq!(
+            size.map_err(|e| e.to_string()),
+            Err("a ladder queues at most 60 runs; this one would queue 80".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_typed_ladder_size_refuses_repeats_that_are_not_a_whole_number() {
+        assert_eq!(
+            ladder_size_problem(2, 1.5),
+            Some("repeats must be a whole number of at least 1".to_owned())
+        );
+        assert_eq!(
+            ladder_size_problem(2, -1.0),
+            Some("repeats must be a whole number of at least 1".to_owned())
+        );
+        assert_eq!(
+            ladder_size_problem(2, 0.0),
+            Some("a ladder needs at least one value and one repeat".to_owned())
+        );
+        assert_eq!(ladder_size_problem(20, 3.0), None);
     }
 
     #[test]

@@ -18,9 +18,7 @@ import {
   convertLiveSamples,
   ladderMedians,
   ladderRawProblem,
-  maxLadderRepeats,
-  maxLadderRuns,
-  maxLadderValues,
+  ladderSizeProblem,
   maxTrackingSpeeds,
   patternMarginMm,
   pidGainMaxRaw,
@@ -38,9 +36,6 @@ export const PID_GAIN_MAX_RAW = pidGainMaxRaw();
 export const PATTERN_MARGIN_MM = patternMarginMm();
 export const MAX_TRACKING_SPEEDS = maxTrackingSpeeds();
 export const PROBE_MIN_EDGES = probeMinEdges();
-const MAX_LADDER_VALUES = maxLadderValues();
-const MAX_LADDER_REPEATS = maxLadderRepeats();
-const MAX_LADDER_RUNS = maxLadderRuns();
 
 export const DEFAULT_PARAMETERS: { [K in RunType]: Extract<RunSetup, { type: K }>["parameters"] } = {
   tracking: { speeds_mm_s: [100, 200, 400], strokes: 8 },
@@ -209,28 +204,14 @@ export interface LadderInput {
 
 export type Built<T> = { ok: true; body: T } | { ok: false; error: string };
 
-/** The ladder request, checked the way the engine checks it so a refusal shows before posting. */
+/** The ladder request, checked with the engine's rules so a refusal shows before posting. */
 export function buildLadderRequest(base: RunBody, input: LadderInput): Built<LadderRequestBody> {
   const { session: _session, ...fixed } = base;
   const parsed = parseLadderList(input.text);
   if (!parsed.ok) return parsed;
   const values = parsed.values;
-  if (!Number.isInteger(input.repeats) || input.repeats < 1) {
-    return { ok: false, error: "repeats must be a whole number of at least 1" };
-  }
-  if (values.length > MAX_LADDER_VALUES) {
-    return { ok: false, error: `values must be at most ${MAX_LADDER_VALUES}` };
-  }
-  if (input.repeats > MAX_LADDER_REPEATS) {
-    return { ok: false, error: `repeats must be at most ${MAX_LADDER_REPEATS}` };
-  }
-  const runs = values.length * input.repeats;
-  if (runs > MAX_LADDER_RUNS) {
-    return {
-      ok: false,
-      error: `a ladder queues at most ${MAX_LADDER_RUNS} runs; this one would queue ${runs}`,
-    };
-  }
+  const sizeProblem = ladderSizeProblem(values.length, input.repeats);
+  if (sizeProblem !== null) return { ok: false, error: sizeProblem };
   const rawProblem = ladderRawProblem(values);
   if (rawProblem !== null) return { ok: false, error: rawProblem };
   if (!Number.isFinite(input.floor) || !Number.isFinite(input.marginal)) {
