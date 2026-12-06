@@ -45,7 +45,7 @@ pub fn run_progress(
     now_ms: f64,
 ) -> Option<RunProgress> {
     let index = RUN_STEPS.iter().position(|s| *s == state)?;
-    let step = u32::try_from(index + 1).ok()?;
+    let step = (index + 1) as u32;
     let idle = |fraction| RunProgress {
         fraction,
         step,

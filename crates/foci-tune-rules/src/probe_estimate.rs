@@ -171,6 +171,11 @@ fn floor_edges(v: f64) -> f64 {
     (v + ESTIMATE_TOLERANCE).floor().max(0.0)
 }
 
+/// Strokes needed for [`PROBE_STEADY_EDGES`] edges at `m`'s yield per stroke.
+fn steady_strokes(m: &EdgeModel) -> f64 {
+    (PROBE_STEADY_EDGES as f64 / m.per_stroke - ESTIMATE_TOLERANCE).ceil()
+}
+
 fn edge_suggestion(m: &EdgeModel, input: &ProbeEdgeInput) -> String {
     let speed = m.spacing.speed_mm_s;
     if m.yield_fraction == 0.0 {
@@ -189,7 +194,7 @@ fn edge_suggestion(m: &EdgeModel, input: &ProbeEdgeInput) -> String {
     let length_mm = (pass_s * speed * m.ratio / 10.0).ceil() * 10.0;
     let length = js_number(length_mm);
     if m.per_stroke > 0.0 {
-        let strokes = (PROBE_STEADY_EDGES as f64 / m.per_stroke - ESTIMATE_TOLERANCE).ceil();
+        let strokes = steady_strokes(m);
         if strokes <= MAX_STROKES as f64 {
             return format!(
                 "Use {} strokes (about {}), or lengthen the pattern to about {length} mm.",
@@ -288,7 +293,7 @@ pub fn toggle_spacing_problem(s: &ToggleSpacing) -> Option<String> {
 /// Conservative estimate of the probe edges a run will locate; `None` for other kinematics.
 pub fn expected_probe_edges(input: &ProbeEdgeInput) -> Option<f64> {
     let m = edge_model(&input.toggles)?;
-    Some(floor_edges(m.per_stroke * input.strokes.max(0.0)))
+    Some(floor_edges(m.per_stroke * input.strokes))
 }
 
 /// The fewest strokes whose expected edges reach [`PROBE_STEADY_EDGES`]; `None` when none up
@@ -298,7 +303,7 @@ pub fn suggested_probe_strokes(input: &ProbeToggleInput) -> Option<usize> {
     if !m.spacing.ok || m.per_stroke <= 0.0 {
         return None;
     }
-    let strokes = (PROBE_STEADY_EDGES as f64 / m.per_stroke - ESTIMATE_TOLERANCE).ceil();
+    let strokes = steady_strokes(&m);
     (strokes <= MAX_STROKES as f64).then_some(strokes as usize)
 }
 
@@ -308,7 +313,7 @@ pub fn probe_edge_hint(input: &ProbeEdgeInput) -> Option<ProbeEdgeHint> {
     if !m.spacing.ok {
         return None;
     }
-    let n = floor_edges(m.per_stroke * input.strokes.max(0.0));
+    let n = floor_edges(m.per_stroke * input.strokes);
     let count = js_number(n);
     if n >= PROBE_STEADY_EDGES as f64 {
         return Some(ProbeEdgeHint {

@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::rungs::Extension;
-
 use crate::verdict::LadderAssessment;
+
+pub use crate::rungs::Extension;
 
 /// Why no gain could be recommended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

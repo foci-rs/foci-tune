@@ -230,7 +230,8 @@ pub fn raw_gain_problem(values: &[f64]) -> Option<String> {
 /// same sentence.
 pub fn run_gain_problem(name: &str, raw: f64) -> Option<String> {
     let whole = raw.is_finite() && raw.fract() == 0.0;
-    let writable = whole && raw.abs() <= f64::from(i32::MAX) && is_writable_raw(raw as i32);
+    // `as` saturates, and a saturated value is outside the writable range.
+    let writable = whole && is_writable_raw(raw as i32);
     (!writable).then(|| {
         format!(
             "{name} {} is outside 0..={PID_GAIN_MAX_RAW}",
