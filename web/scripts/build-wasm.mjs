@@ -11,6 +11,9 @@ function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: root, stdio: "inherit", ...options });
   if (result.error !== undefined) {
     console.error(`build:wasm: cannot run ${command}: ${result.error.message}`);
+    if (command === "wasm-bindgen" && result.error.code === "ENOENT") {
+      console.error(`Install the CLI: ${installLine(lockedBindgenVersion())}`);
+    }
     process.exit(1);
   }
   if (result.status !== 0) {
@@ -21,6 +24,8 @@ function run(command, args, options = {}) {
 }
 
 const capture = (command, args) => run(command, args, { stdio: ["ignore", "pipe", "inherit"] });
+
+const installLine = (version) => `cargo install wasm-bindgen-cli --version ${version} --locked`;
 
 function lockedBindgenVersion() {
   const lock = readFileSync(path.join(root, "Cargo.lock"), "utf8");
@@ -37,7 +42,7 @@ const installed = capture("wasm-bindgen", ["--version"]).trim().split(/\s+/)[1];
 if (installed !== locked) {
   console.error(
     `build:wasm: wasm-bindgen-cli ${installed} is installed, but Cargo.lock pins wasm-bindgen ${locked}.\n` +
-      `Install the matching CLI: cargo install wasm-bindgen-cli --version ${locked} --locked`,
+      `Install the matching CLI: ${installLine(locked)}`,
   );
   process.exit(1);
 }

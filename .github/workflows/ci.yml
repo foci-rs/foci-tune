@@ -27,12 +27,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.92
         with:
           components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        id: wasm-bindgen-cli
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-0.2.130-${{ runner.os }}
+      - name: Install wasm-bindgen-cli
+        if: steps.wasm-bindgen-cli.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -45,12 +54,28 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.92
+        with:
+          targets: wasm32-unknown-unknown
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+      - uses: actions/cache@v4
+        id: wasm-bindgen-cli
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-0.2.130-${{ runner.os }}
+      - name: Install wasm-bindgen-cli
+        if: steps.wasm-bindgen-cli.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: npm ci
+      - run: npm run build:wasm
+      - run: npx tsc -b
       - run: npm run format:check
       - run: npm run lint:check
       - run: npm test

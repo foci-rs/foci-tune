@@ -10,8 +10,9 @@ rustup target add armv7-unknown-linux-musleabihf aarch64-unknown-linux-musl x86_
 cargo build --release --target aarch64-unknown-linux-musl
 ```
 
-Prerequisites: Node 22 (the web UI is built and embedded during `cargo build`) and a C compiler
-for the target, because `ring` (via rustls) compiles C and assembly. Cross builds need the
+Prerequisites: Node 22 (the web UI is built and embedded during `cargo build`), the
+`wasm32-unknown-unknown` Rust target, `wasm-bindgen-cli` at the version `Cargo.lock` pins for
+`wasm-bindgen`, and a C compiler for the target, because `ring` (via rustls) compiles C and assembly. Cross builds need the
 matching cross compiler and a `CC_<target>` variable naming it:
 
 ```sh
@@ -19,7 +20,18 @@ sudo apt-get install -y gcc-aarch64-linux-gnu    # armv7: gcc-arm-linux-gnueabih
 export CC_aarch64_unknown_linux_musl=aarch64-linux-gnu-gcc
 ```
 
-`.github/workflows/ci.yml` shows the exact setup for all three targets.
+The tuning rules are compiled to WebAssembly for the web UI by `npm run build:wasm`, which
+`cargo build` runs through `build.rs`. Install the toolchain pieces once:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # must match Cargo.lock
+```
+
+To build only the server without Node or the wasm toolchain, set `FOCI_TUNE_SKIP_WEB=1`; the
+embedded UI is then a placeholder page.
+
+`.github/workflows/build.yml` shows the exact setup for all three targets.
 
 ### foci-trace
 
