@@ -17,10 +17,14 @@ fn position_p_defaults_omit_the_negative_rung() {
 
 #[test]
 fn velocity_p_defaults_omit_values_above_the_maximum() {
-    assert_eq!(raws(LadderAxis::VelocityP, 32_700), vec![32_700]);
+    assert_eq!(raws(LadderAxis::VelocityP, 32_700), vec![32_500, 32_600]);
     assert_eq!(
         raws(LadderAxis::VelocityP, 1000),
-        vec![1000, 1100, 1200, 1300, 1400, 1500]
+        vec![800, 900, 1100, 1200, 1300, 1400]
+    );
+    assert_eq!(
+        raws(LadderAxis::VelocityP, 150),
+        vec![50, 250, 350, 450, 550]
     );
 }
 

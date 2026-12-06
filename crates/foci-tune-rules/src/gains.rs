@@ -364,7 +364,7 @@ mod tests {
 
         assert_eq!(
             default_ladder_values(LadderAxis::VelocityP, &gains),
-            [841.0, 941.0, 1041.0, 1141.0, 1241.0, 1341.0]
+            [641.0, 741.0, 941.0, 1041.0, 1141.0, 1241.0]
         );
         assert_eq!(
             default_ladder_values(LadderAxis::PositionP, &gains),
@@ -386,7 +386,7 @@ mod tests {
 
         assert_eq!(
             default_ladder_values(LadderAxis::VelocityP, &gains),
-            [32500.0, 32600.0, 32700.0]
+            [32300.0, 32400.0, 32600.0, 32700.0]
         );
     }
 

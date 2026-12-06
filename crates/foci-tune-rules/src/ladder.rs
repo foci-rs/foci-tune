@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub const PID_GAIN_MAX_RAW: i32 = 0x7FFF;
 
 const DEFAULT_STEPS: i32 = 6;
+/// Velocity P steps of 100 around the current gain; the current gain itself is left out.
+const VELOCITY_P_DEFAULT_STEPS: [i32; 6] = [-2, -1, 1, 2, 3, 4];
 const VELOCITY_I_DEFAULTS: [f64; 4] = [200.0, 400.0, 600.0, 800.0];
 
 /// The single axis a ladder varies.
@@ -73,11 +75,13 @@ pub fn to_raw(shown: f64) -> Result<LadderValue, LadderError> {
     }
 }
 
-/// Default ladder values for an axis, with every out-of-range rung omitted.
+/// Default ladder values for an axis, with every out-of-range rung omitted. The
+/// velocity P list leaves the current gain itself out; the position P list keeps it.
 pub fn default_values(axis: LadderAxis, current_raw: i32) -> Vec<LadderValue> {
     let current = f64::from(current_raw);
     let shown: Vec<f64> = match axis {
-        LadderAxis::VelocityP => (0..DEFAULT_STEPS)
+        LadderAxis::VelocityP => VELOCITY_P_DEFAULT_STEPS
+            .iter()
             .map(|k| current + f64::from(100 * k))
             .collect(),
         LadderAxis::PositionP => (0..DEFAULT_STEPS)
