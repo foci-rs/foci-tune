@@ -15,6 +15,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Must equal the wasm-bindgen version pinned in Cargo.lock.
+  WASM_BINDGEN_VERSION: 0.2.130
 
 jobs:
   test:
@@ -38,10 +40,10 @@ jobs:
         id: wasm-bindgen-cli
         with:
           path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-cli-0.2.130-${{ runner.os }}
+          key: wasm-bindgen-cli-${{ env.WASM_BINDGEN_VERSION }}-${{ runner.os }}
       - name: Install wasm-bindgen-cli
         if: steps.wasm-bindgen-cli.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+        run: cargo install wasm-bindgen-cli --version ${{ env.WASM_BINDGEN_VERSION }} --locked
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -63,16 +65,14 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: .
       - uses: actions/cache@v4
         id: wasm-bindgen-cli
         with:
           path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-cli-0.2.130-${{ runner.os }}
+          key: wasm-bindgen-cli-${{ env.WASM_BINDGEN_VERSION }}-${{ runner.os }}
       - name: Install wasm-bindgen-cli
         if: steps.wasm-bindgen-cli.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+        run: cargo install wasm-bindgen-cli --version ${{ env.WASM_BINDGEN_VERSION }} --locked
       - run: npm ci
       - run: npm run build:wasm
       - run: npx tsc -b
