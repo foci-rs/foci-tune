@@ -3,7 +3,7 @@
 
 use bytes::Bytes;
 use foci_tune_analysis::protocol::{Frame, decode_frame};
-use foci_tune_analysis::units::POSITION_UNITS_PER_REV;
+use foci_tune_analysis::units::position_um;
 use tokio::sync::broadcast::{self, error::RecvError};
 
 /// Default position-error limit in micrometres.
@@ -77,7 +77,7 @@ impl PositionWatch {
 
 /// Converts a position error in protocol units to micrometres.
 pub fn position_error_um(units: i32, rotation_distance_mm: f64) -> f64 {
-    f64::from(units) * rotation_distance_mm / POSITION_UNITS_PER_REV * 1000.0
+    position_um(units, rotation_distance_mm)
 }
 
 /// Watches the critical frames of one serial and channel and returns on the first trip.

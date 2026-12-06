@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::format::{js_number, round_half_up, to_fixed};
 use crate::ladder::{
     LadderAxis, PID_GAIN_MAX_RAW, default_values, is_writable_raw, median, to_raw,
 };
@@ -230,7 +231,12 @@ pub fn raw_gain_problem(values: &[f64]) -> Option<String> {
 pub fn run_gain_problem(name: &str, raw: f64) -> Option<String> {
     let whole = raw.is_finite() && raw.fract() == 0.0;
     let writable = whole && raw.abs() <= f64::from(i32::MAX) && is_writable_raw(raw as i32);
-    (!writable).then(|| format!("{name} {raw} is outside 0..={PID_GAIN_MAX_RAW}"))
+    (!writable).then(|| {
+        format!(
+            "{name} {} is outside 0..={PID_GAIN_MAX_RAW}",
+            js_number(raw)
+        )
+    })
 }
 
 /// The shown gains a ladder on `axis` starts with, from the stepper's current gains; see
@@ -300,9 +306,10 @@ pub fn step_runs(
         }
 }
 
-/// How much one step changes the gain, in percent, when an octave is split into `divisions`.
-pub fn step_percent(divisions: u32) -> i32 {
-    ((2f64.powf(1.0 / f64::from(divisions)) - 1.0) * 100.0).round() as i32
+/// How much `step` steps change the gain, in percent, when an octave is split into `divisions`:
+/// `2^(step / divisions) - 1`, rounded half up.
+pub fn step_percent(step: i32, divisions: u32) -> i32 {
+    round_half_up((2f64.powf(f64::from(step) / f64::from(divisions)) - 1.0) * 100.0) as i32
 }
 
 /// Why a gain typed for the final choice cannot be used, as a sentence; `None` when it can.
@@ -322,13 +329,7 @@ pub fn manual_problem(value: f64) -> Option<&'static str> {
 /// A raw P gain in the units the controller displays it in: the raw value over 256, to three
 /// decimals with ties rounded away from zero.
 pub fn p_gain(raw: f64) -> String {
-    let thousandths = (raw / P_GAIN_DIVISOR * 1000.0).abs().round() as u64;
-    let sign = if raw < 0.0 && thousandths > 0 {
-        "-"
-    } else {
-        ""
-    };
-    format!("{sign}{}.{:03}", thousandths / 1000, thousandths % 1000)
+    to_fixed(raw / P_GAIN_DIVISOR, 3)
 }
 
 #[cfg(test)]
@@ -684,9 +685,25 @@ mod tests {
 
     #[test]
     fn the_offered_divisions_are_12_19_26_and_41_percent_apart() {
-        let steps: Vec<i32> = [6, 4, 3, 2].into_iter().map(step_percent).collect();
+        let steps: Vec<i32> = [6, 4, 3, 2]
+            .into_iter()
+            .map(|d| step_percent(1, d))
+            .collect();
 
         assert_eq!(steps, [12, 19, 26, 41]);
+    }
+
+    #[test]
+    fn several_steps_compound_and_steps_down_are_negative() {
+        assert_eq!(step_percent(3, 3), 100);
+        assert_eq!(step_percent(-3, 3), -50);
+        assert_eq!(step_percent(-1, 3), -21);
+        assert_eq!(step_percent(0, 3), 0);
+    }
+
+    #[test]
+    fn a_step_percent_tie_rounds_up_as_the_step_list_always_showed_it() {
+        assert_eq!(step_percent(-9, 3), -87);
     }
 
     #[test]

@@ -10,13 +10,12 @@ use foci_tune_rules::pattern::{self, Isolation, IsolationInput, Pattern};
 use foci_tune_rules::probe_estimate::{
     self, ProbeEdgeInput, ProbeSpeedChoice, ProbeSpeedContext, ProbeToggleInput, ToggleSpacing,
 };
+use foci_tune_rules::progress::{self, RUN_STEP_COUNT};
 use foci_tune_rules::rungs::{
     self, DEFAULT_OCTAVE_DIVISIONS, Extension, ExtensionRung, SEED_VELOCITY_I_RAW,
 };
 use foci_tune_rules::stimulus::{MAX_SPEEDS, MIN_PROBE_EDGES};
-use foci_tune_rules::units::{
-    self, LiveConverted, LiveCursor, LiveRegime, LiveSamples, RUN_STEP_COUNT,
-};
+use foci_tune_rules::units::{self, LiveConverted, LiveCursor, LiveRegime, LiveSamples};
 use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -229,10 +228,10 @@ pub fn step_runs(
     ))
 }
 
-/// How much one step changes the gain, in percent.
+/// How much `step` steps change the gain, in percent; see [`gains::step_percent`].
 #[wasm_bindgen(js_name = stepPercent)]
-pub fn step_percent(divisions: u32) -> i32 {
-    gains::step_percent(divisions)
+pub fn step_percent(step: i32, divisions: u32) -> i32 {
+    gains::step_percent(step, divisions)
 }
 
 /// Why a typed gain cannot be used, else null; see [`gains::manual_problem`].
@@ -460,7 +459,7 @@ pub enum LiveRegimeOutcome {
     /// Why live samples cannot be converted.
     Problem {
         /// Why, as a sentence.
-        error: String,
+        problem: String,
     },
 }
 
@@ -475,7 +474,12 @@ pub fn quantum_um(quantum_units: f64, rotation_distance_mm: f64) -> f64 {
     units::quantum_um(quantum_units, rotation_distance_mm)
 }
 
-/// The constants live samples need; see [`units::live_regime`].
+/// The constants live samples need, or the sentence naming the one that is unknown; see
+/// [`units::live_regime`].
+///
+/// # Errors
+///
+/// Throws when the outcome cannot be passed to the page.
 #[wasm_bindgen(js_name = liveRegime)]
 pub fn live_regime(
     batch_clock: f64,
@@ -490,7 +494,7 @@ pub fn live_regime(
         stepper_rotation_distance_mm,
     ) {
         Ok(regime) => LiveRegimeOutcome::Regime { regime },
-        Err(error) => LiveRegimeOutcome::Problem { error },
+        Err(problem) => LiveRegimeOutcome::Problem { problem },
     };
     Ok(Ts::from_rust(&outcome)?)
 }
@@ -525,7 +529,7 @@ pub fn run_step_count() -> usize {
     RUN_STEP_COUNT
 }
 
-/// How far along a run is, or null for a state outside the scale; see [`units::run_progress`].
+/// How far along a run is, or null for a state outside the scale; see [`progress::run_progress`].
 ///
 /// # Errors
 ///
@@ -537,11 +541,11 @@ pub fn run_progress(
     predicted_s: Option<f64>,
     now_ms: f64,
 ) -> Result<JsValue, JsError> {
-    or_null(units::run_progress(state, moving_started_ms, predicted_s, now_ms).as_ref())
+    or_null(progress::run_progress(state, moving_started_ms, predicted_s, now_ms).as_ref())
 }
 
 /// The mean recorded run time times `run_count` in seconds, or null without a recorded run; see
-/// [`units::expected_duration_seconds`].
+/// [`progress::expected_duration_seconds`].
 ///
 /// # Errors
 ///
@@ -552,7 +556,7 @@ pub fn expected_duration_seconds(
     run_count: usize,
 ) -> Result<JsValue, JsError> {
     Ok(
-        units::expected_duration_seconds(&runs_ms.to_rust()?.0, run_count)
+        progress::expected_duration_seconds(&runs_ms.to_rust()?.0, run_count)
             .map_or(JsValue::NULL, JsValue::from_f64),
     )
 }

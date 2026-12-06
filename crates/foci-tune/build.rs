@@ -27,6 +27,8 @@ fn main() {
         "foci-tune-rules/Cargo.toml",
         "foci-tune-wasm/src",
         "foci-tune-wasm/Cargo.toml",
+        // build-wasm.mjs reads the wasm-bindgen version from the workspace lockfile.
+        "../Cargo.lock",
     ] {
         println!("cargo:rerun-if-changed={}", crates.join(path).display());
     }

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::bed::BedLimits;
+use crate::format::{round_half_up, to_fixed};
 
 /// Longest stroke proposed, as toolhead path length in mm.
 const DEFAULT_STROKE_MM: f64 = 200.0;
@@ -212,21 +213,6 @@ pub struct Isolation {
     pub snap_label: String,
 }
 
-/// Rounds half up, as JavaScript's `Math.round` does.
-fn round_half_up(v: f64) -> f64 {
-    (v + 0.5).floor()
-}
-
-/// Formats to one decimal, rounding exact ties up as JavaScript's `toFixed` does.
-fn one_decimal(v: f64) -> String {
-    let quarter_odd = (v * 4.0).fract() == 0.0 && (v * 2.0).fract() != 0.0;
-    if quarter_odd {
-        format!("{:.1}", (v * 10.0).ceil() / 10.0)
-    } else {
-        format!("{v:.1}")
-    }
-}
-
 fn sign(v: f64) -> f64 {
     if v < 0.0 { -1.0 } else { 1.0 }
 }
@@ -324,7 +310,7 @@ pub fn pattern_isolation(input: &IsolationInput) -> Isolation {
         ok: false,
         message: format!(
             "This path is not {prefix} {place_name}. {who} would move {} mm, and the run would be rejected.",
-            one_decimal(other)
+            to_fixed(other, 1)
         ),
         snapped,
         snap_label: "Fix the path".to_owned(),

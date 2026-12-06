@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::format::{js_number, to_fixed};
 use crate::pattern::Pattern;
 use crate::stimulus::{
     MAX_STROKES, MIN_PROBE_EDGES, MIN_TOGGLE_SPACING_S, path_to_stepper_ratio, segment_travel_mm,
@@ -137,28 +138,6 @@ fn stroke_length_mm(p: &Pattern) -> f64 {
     (p.end.0 - p.start.0).hypot(p.end.1 - p.start.1)
 }
 
-/// Formats a number as JavaScript's `String(n)` does for the values these texts show.
-fn js_number(v: f64) -> String {
-    if v.is_nan() {
-        "NaN".to_owned()
-    } else if v.is_infinite() {
-        if v > 0.0 { "Infinity" } else { "-Infinity" }.to_owned()
-    } else if v == 0.0 {
-        "0".to_owned()
-    } else {
-        format!("{v}")
-    }
-}
-
-/// Formats to no decimals, rounding exact ties away from zero as JavaScript's `toFixed` does.
-fn to_fixed_0(v: f64) -> String {
-    if v.is_finite() {
-        format!("{:.0}", v.round())
-    } else {
-        js_number(v)
-    }
-}
-
 struct EdgeModel {
     per_stroke: f64,
     spacing: ToggleSpacing,
@@ -200,7 +179,7 @@ fn edge_suggestion(m: &EdgeModel, input: &ProbeEdgeInput) -> String {
         return format!(
             "Gain changes {} ms apart rarely give clean step responses. Raise Moves between gain \
              changes to {} or more.",
-            to_fixed_0(m.spacing.spacing_s * 1000.0),
+            to_fixed(m.spacing.spacing_s * 1000.0, 0),
             js_number(segments)
         );
     }
@@ -298,10 +277,10 @@ pub fn toggle_spacing_problem(s: &ToggleSpacing) -> Option<String> {
     Some(format!(
         "At {} mm/s gain changes are {} ms apart; the fit needs at least {} ms and about {} ms \
          gives clean step responses: use {} or more moves between gain changes",
-        to_fixed_0(s.speed_mm_s),
-        to_fixed_0(s.spacing_s * 1000.0),
-        to_fixed_0(MIN_TOGGLE_SPACING_S * 1000.0),
-        to_fixed_0(PROBE_FULL_YIELD_SPACING_S * 1000.0),
+        to_fixed(s.speed_mm_s, 0),
+        to_fixed(s.spacing_s * 1000.0, 0),
+        to_fixed(MIN_TOGGLE_SPACING_S * 1000.0, 0),
+        to_fixed(PROBE_FULL_YIELD_SPACING_S * 1000.0, 0),
         js_number(s.clean_segments),
     ))
 }

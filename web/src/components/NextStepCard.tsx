@@ -44,7 +44,7 @@ function StepSelect({
 }
 
 const change = (step: number, divisions: number) => {
-  const percent = Math.round((2 ** (step / divisions) - 1) * 100);
+  const percent = stepPercent(step, divisions);
   return percent > 0 ? `+${percent}%` : `${percent}%`;
 };
 
@@ -168,7 +168,7 @@ export function NextStepCard({
             <SelectContent>
               {STEP_DIVISIONS.map((d) => (
                 <SelectItem key={d} value={String(d)} className="font-mono">
-                  {stepPercent(d)}% (1/{d})
+                  {stepPercent(1, d)}% (1/{d})
                 </SelectItem>
               ))}
             </SelectContent>

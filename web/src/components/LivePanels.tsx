@@ -33,8 +33,8 @@ export function LivePanels({ stepper, runRegime }: { stepper: StepperView; runRe
           run?.motor_rotation_distance_mm,
           stepper.motor_rotation_distance_mm,
         );
-        if ("error" in regime) {
-          setError(regime.error);
+        if ("problem" in regime) {
+          setError(regime.problem);
           return;
         }
         setError(null);
