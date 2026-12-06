@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type uPlot from "uplot";
 import type { RunRegime, StepperView } from "@/api";
 import { useFeed } from "@/feed";
-import { appendLive, liveRegime, type LiveTrace } from "@/tune";
+import { appendLive, type LiveTrace } from "@/tune";
+import { liveRegime } from "@/wasm";
 import { SyncedPanels } from "./TracePanels";
 import { PALETTE } from "./PlotPanel";
 
@@ -25,8 +26,14 @@ export function LivePanels({ stepper, runRegime }: { stepper: StepperView; runRe
         if (message.type !== "live" || message.serial !== stepper.serial) return;
         const ch = message.channels.find((c) => c.channel === stepper.channel);
         if (ch === undefined || ch.ticks.length === 0) return;
-        const regime = liveRegime(message.clock_freq, regimeRef.current, stepper);
-        if (!regime.ok) {
+        const run = regimeRef.current;
+        const regime = liveRegime(
+          message.clock_freq,
+          run?.clock_freq,
+          run?.motor_rotation_distance_mm,
+          stepper.motor_rotation_distance_mm,
+        );
+        if ("error" in regime) {
           setError(regime.error);
           return;
         }

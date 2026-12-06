@@ -7,7 +7,6 @@ import {
   buildLadderRequest,
   headlineMetric,
   queueInOrder,
-  runProgress,
   skipReasonText,
   sweepRejectionNotes,
   runPosition,
@@ -19,7 +18,7 @@ import {
   pickRestoreSession,
   restoreStillApplies,
   sessionForRun,
-  liveRegime,
+  movingStartedMs,
   loadPattern,
   nextSession,
   parseLadderList,
@@ -251,9 +250,9 @@ describe("live conversion", () => {
     ff_offset: ticks.map(() => 0),
   });
 
-  test("uses the batch clock and the rotation distance, not fixed constants", () => {
-    const regime = { clock_freq: 1_000_000, motor_rotation_distance_mm: 40 };
-    const trace = appendLive(null, channel([5000, 6000], [0, 65536 / 40], [65536 / 40, 0]), regime, 10);
+  test("appends converted samples with the batch clock and the rotation distance", () => {
+    const regime = { clock_freq: 1_000_000, motor_rotation_distance_mm: 65.536 };
+    const trace = appendLive(null, channel([5000, 6000], [0, 1000], [1000, 0]), regime, 10);
     expect(trace.t_s).toEqual([0, 0.001]);
     expect(trace.position_error_um).toEqual([1000, 0]);
     expect(trace.velocity_mm_s[0]).toBeNull();
@@ -267,20 +266,6 @@ describe("live conversion", () => {
     trace = appendLive(trace, channel([2000], [3000], [0]), regime, 1.5);
     expect(trace.t_s).toEqual([1, 2]);
     expect(trace.velocity_mm_s).toEqual([1, 2]);
-  });
-
-  test("prefers the batch clock, falls back to the run regime, refuses an unknown clock", () => {
-    const stepper = { motor_rotation_distance_mm: 40 };
-    expect(liveRegime(260e6, null, stepper)).toEqual({
-      ok: true,
-      regime: { clock_freq: 260e6, motor_rotation_distance_mm: 40 },
-    });
-    const run = { clock_freq: 170e6, motor_rotation_distance_mm: 32, encoder_counts_per_rev: 4000, pwm_hz: 50_000 };
-    expect(liveRegime(0, run, stepper)).toEqual({
-      ok: true,
-      regime: { clock_freq: 170e6, motor_rotation_distance_mm: 32 },
-    });
-    expect(liveRegime(0, null, stepper).ok).toBe(false);
   });
 });
 
@@ -498,41 +483,17 @@ describe("run position and queue order", () => {
   });
 });
 
-describe("runProgress", () => {
-  const steps = (moving: number) => [
-    { step: "preparing", unix_ms: 1_000 },
-    { step: "moving", unix_ms: moving },
-  ];
-
-  test("the quick steps before the motion fill the first tenth", () => {
-    expect(runProgress({ state: "preparing", steps: [], predictedS: 40, nowMs: 0 })?.fraction).toBe(0);
-    expect(runProgress({ state: "recording", steps: [], predictedS: 40, nowMs: 0 })?.fraction).toBeCloseTo(0.075);
-  });
-
-  test("the motion fills 10% to 90% as the predicted time elapses, and says how long is left", () => {
-    const at = (nowMs: number) => runProgress({ state: "moving", steps: steps(10_000), predictedS: 40, nowMs });
-    expect(at(10_000)?.fraction).toBeCloseTo(0.1);
-    expect(at(30_000)?.fraction).toBeCloseTo(0.5);
-    expect(at(30_000)?.secondsLeft).toBe(20);
-    expect(at(60_000)?.fraction).toBeLessThan(0.9);
-    expect(at(60_000)?.secondsLeft).toBe(0);
-  });
-
-  test("without a prediction or a start time the motion holds at the start of its share", () => {
-    expect(runProgress({ state: "moving", steps: steps(10_000), predictedS: null, nowMs: 50_000 })).toMatchObject({
-      fraction: 0.1,
-      secondsLeft: null,
-    });
-    expect(runProgress({ state: "moving", steps: [], predictedS: 40, nowMs: 50_000 })?.fraction).toBe(0.1);
-  });
-
-  test("draining, verifying and analyzing fill the last tenth, and unknown states have no bar", () => {
-    expect(runProgress({ state: "draining", steps: [], predictedS: 40, nowMs: 0 })?.fraction).toBeCloseTo(0.9);
-    expect(runProgress({ state: "analyzing", steps: [], predictedS: 40, nowMs: 0 })?.fraction).toBeCloseTo(0.9667, 3);
-    expect(runProgress({ state: "killing", steps: [], predictedS: 40, nowMs: 0 })).toBeNull();
+describe("movingStartedMs", () => {
+  test("is when the run last entered the motion, undefined before it did", () => {
+    const steps = [
+      { step: "moving", unix_ms: 1_000 },
+      { step: "preparing", unix_ms: 2_000 },
+      { step: "moving", unix_ms: 3_000 },
+    ];
+    expect(movingStartedMs(steps)).toBe(3_000);
+    expect(movingStartedMs([{ step: "preparing", unix_ms: 2_000 }])).toBeUndefined();
   });
 });
-
 describe("sweepRejectionNotes", () => {
   const base = { unit: "Hz", tested: "stepper_x", others: ["stepper_y"], skippedValues: [] as number[] };
   const rejected = (over: object = {}) => ({

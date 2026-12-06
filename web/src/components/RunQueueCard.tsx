@@ -1,5 +1,6 @@
 import type { CurrentRunView, StepTime } from "@/api";
-import { RUN_STEPS, runProgress, runStatusLabel, stateLabel, type RunType } from "@/tune";
+import { movingStartedMs, RUN_STEP_COUNT, runStatusLabel, stateLabel, type RunType } from "@/tune";
+import { runProgress } from "@/wasm";
 import { Card } from "./ui";
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -45,7 +46,7 @@ export function RunQueueCard({
   sweep?: { done: number; total: number };
   showQueue?: boolean;
 }) {
-  const progress = current === null ? null : runProgress({ state: current.state, steps, predictedS, nowMs });
+  const progress = current === null ? null : runProgress(current.state, movingStartedMs(steps), predictedS, nowMs);
   return (
     <Card label="Run queue">
       <dl className="space-y-2 text-sm">
@@ -81,7 +82,7 @@ export function RunQueueCard({
                     <div className="h-full bg-emerald-500" style={{ width: `${progress.fraction * 100}%` }} />
                   </div>
                   <span className="text-muted-foreground">
-                    Step {progress.step} of {RUN_STEPS.length}
+                    Step {progress.step} of {RUN_STEP_COUNT}
                     {progress.secondsLeft === null
                       ? ""
                       : progress.secondsLeft === 0

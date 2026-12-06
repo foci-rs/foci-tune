@@ -1,14 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { diffGains, formatAmps, formatBytes, voltageLimitPercent, formatUm, quantumUm } from "./units";
+import { diffGains, formatAmps, formatBytes, voltageLimitPercent, formatUm } from "./units";
 
 describe("units", () => {
   test("formatUm rounds to whole micrometres", () => {
     expect(formatUm(123.456)).toBe("123 μm");
     expect(formatUm(-0.4)).toBe("0 μm");
-  });
-
-  test("quantumUm scales position units by the motor rotation distance", () => {
-    expect(quantumUm(16, 40)).toBeCloseTo(9.766, 3);
   });
 
   test("formatBytes picks a binary unit", () => {

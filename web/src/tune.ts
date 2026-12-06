@@ -8,15 +8,14 @@ import type {
   Pattern,
   Run,
   RunKind,
-  RunRegime,
   RunId,
   RunRequestBody,
   RunSetup,
   SessionId,
   SessionView,
-  StepperView,
 } from "./api";
 import {
+  convertLiveSamples,
   ladderMedians,
   ladderRawProblem,
   maxLadderRepeats,
@@ -26,8 +25,9 @@ import {
   patternMarginMm,
   pidGainMaxRaw,
   probeMinEdges,
+  runStepCount,
 } from "./wasm";
-import type { BedLimits, LadderEntry } from "./wasm";
+import type { BedLimits, LadderEntry, LiveRegime } from "./wasm";
 
 export type RunType = RunSetup["type"];
 export type Setup = { stepper: string; pattern: Pattern } & RunSetup;
@@ -41,7 +41,6 @@ export const PROBE_MIN_EDGES = probeMinEdges();
 const MAX_LADDER_VALUES = maxLadderValues();
 const MAX_LADDER_REPEATS = maxLadderRepeats();
 const MAX_LADDER_RUNS = maxLadderRuns();
-const POSITION_UNITS_PER_REV = 65536;
 
 export const DEFAULT_PARAMETERS: { [K in RunType]: Extract<RunSetup, { type: K }>["parameters"] } = {
   tracking: { speeds_mm_s: [100, 200, 400], strokes: 8 },
@@ -250,24 +249,6 @@ export function buildLadderRequest(base: RunBody, input: LadderInput): Built<Lad
   };
 }
 
-export interface LiveRegime {
-  clock_freq: number;
-  motor_rotation_distance_mm: number;
-}
-
-/** The constants live samples need: the batch's clock when known, else the run's record. */
-export function liveRegime(
-  batchClock: number,
-  run: RunRegime | null,
-  stepper: Pick<StepperView, "motor_rotation_distance_mm"> | null,
-): { ok: true; regime: LiveRegime } | { ok: false; error: string } {
-  const clock = batchClock > 0 ? batchClock : (run?.clock_freq ?? 0);
-  const distance = run?.motor_rotation_distance_mm ?? stepper?.motor_rotation_distance_mm ?? 0;
-  if (clock <= 0) return { ok: false, error: "the board's clock frequency is unknown" };
-  if (!(distance > 0)) return { ok: false, error: "the motor rotation distance is unknown" };
-  return { ok: true, regime: { clock_freq: clock, motor_rotation_distance_mm: distance } };
-}
-
 export interface LiveTrace {
   firstTick: number;
   lastTick: number;
@@ -280,7 +261,6 @@ export interface LiveTrace {
 
 /** Appends one batch of raw samples, keeping the last `windowS` seconds. */
 export function appendLive(trace: LiveTrace | null, ch: LiveChannel, regime: LiveRegime, windowS: number): LiveTrace {
-  const umPerUnit = (regime.motor_rotation_distance_mm / POSITION_UNITS_PER_REV) * 1000;
   const next: LiveTrace = trace
     ? {
         ...trace,
@@ -298,18 +278,21 @@ export function appendLive(trace: LiveTrace | null, ch: LiveChannel, regime: Liv
         velocity_mm_s: [],
         torque: [],
       };
-  ch.ticks.forEach((tick, k) => {
-    const t = (tick - next.firstTick) / regime.clock_freq;
-    const dt = (tick - next.lastTick) / regime.clock_freq;
-    const position = ch.tmc_position[k];
-    const velocity = Number.isFinite(dt) && dt > 0 ? ((position - next.lastPosition) * umPerUnit) / 1000 / dt : null;
-    next.t_s.push(t);
-    next.position_error_um.push(ch.position_error[k] * umPerUnit);
-    next.velocity_mm_s.push(velocity);
-    next.torque.push(ch.torque[k]);
-    next.lastTick = tick;
-    next.lastPosition = position;
-  });
+  const previous = Number.isFinite(next.lastTick) ? { tick: next.lastTick, position: next.lastPosition } : null;
+  const converted = convertLiveSamples(
+    { ticks: ch.ticks, tmcPosition: ch.tmc_position, positionError: ch.position_error },
+    regime,
+    next.firstTick,
+    previous,
+  );
+  next.t_s.push(...converted.t_s);
+  next.position_error_um.push(...converted.position_error_um);
+  next.velocity_mm_s.push(...converted.velocity_mm_s);
+  next.torque.push(...ch.torque);
+  if (ch.ticks.length > 0) {
+    next.lastTick = ch.ticks[ch.ticks.length - 1];
+    next.lastPosition = ch.tmc_position[ch.tmc_position.length - 1];
+  }
   const latest = next.t_s[next.t_s.length - 1] ?? 0;
   const drop = next.t_s.findIndex((t) => t >= latest - windowS);
   if (drop > 0) {
@@ -417,60 +400,12 @@ export function sweepOrder<T extends { run: { request: { ladder_value: number | 
     .map((x) => x.e);
 }
 
-export const RUN_STEPS = [
-  "preparing",
-  "writing_gains",
-  "baseline",
-  "recording",
-  "moving",
-  "draining",
-  "verifying",
-  "analyzing",
-] as const;
+/** Number of states a run goes through. */
+export const RUN_STEP_COUNT = runStepCount();
 
-export interface RunProgress {
-  /** 0 to 1 along the whole run. */
-  fraction: number;
-  /** One-based place in [`RUN_STEPS`]. */
-  step: number;
-  /** Predicted seconds left of the motion; null outside it or without a prediction. */
-  secondsLeft: number | null;
-}
-
-const MOVING_AT = RUN_STEPS.indexOf("moving");
-const BEFORE_SHARE = 0.1;
-const AFTER_SHARE = 0.1;
-
-/**
- * How far along a run is. The quick stages before the motion fill the first tenth and the last
- * three the final tenth; the motion fills the rest as the predicted script time elapses, held
- * short of the end until the run leaves it.
- */
-export function runProgress(input: {
-  state: string;
-  steps: { step: string; unix_ms: number }[];
-  predictedS: number | null;
-  nowMs: number;
-}): RunProgress | null {
-  const index = (RUN_STEPS as readonly string[]).indexOf(input.state);
-  if (index < 0) return null;
-  const step = index + 1;
-  if (index < MOVING_AT) return { fraction: (index * BEFORE_SHARE) / MOVING_AT, step, secondsLeft: null };
-  if (index > MOVING_AT) {
-    const after = RUN_STEPS.length - MOVING_AT - 1;
-    return { fraction: 1 - AFTER_SHARE + ((index - MOVING_AT - 1) * AFTER_SHARE) / after, step, secondsLeft: null };
-  }
-  const started = [...input.steps].reverse().find((s) => s.step === "moving")?.unix_ms;
-  if (started === undefined || input.predictedS === null || input.predictedS <= 0) {
-    return { fraction: BEFORE_SHARE, step, secondsLeft: null };
-  }
-  const elapsedS = Math.max(0, (input.nowMs - started) / 1000);
-  const share = Math.min(0.99, elapsedS / input.predictedS);
-  return {
-    fraction: BEFORE_SHARE + (1 - BEFORE_SHARE - AFTER_SHARE) * share,
-    step,
-    secondsLeft: Math.max(0, Math.round(input.predictedS - elapsedS)),
-  };
+/** When the run last entered the motion, in unix milliseconds. */
+export function movingStartedMs(steps: { step: string; unix_ms: number }[]): number | undefined {
+  return [...steps].reverse().find((s) => s.step === "moving")?.unix_ms;
 }
 
 export interface RejectedRun {

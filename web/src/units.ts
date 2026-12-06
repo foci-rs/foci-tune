@@ -1,12 +1,6 @@
-const POSITION_UNITS_PER_REV = 65536;
-
 export function formatUm(um: number): string {
   const rounded = Math.round(um);
   return `${rounded === 0 ? 0 : rounded} μm`;
-}
-
-export function quantumUm(quantumUnits: number, rotationDistanceMm: number): number {
-  return (quantumUnits / POSITION_UNITS_PER_REV) * rotationDistanceMm * 1000;
 }
 
 export function formatHz(hz: number | null, digits = 1): string {

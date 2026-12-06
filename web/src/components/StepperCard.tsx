@@ -3,8 +3,8 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { titleCase } from "@/mcu";
-import { formatAmps, quantumUm, voltageLimitPercent } from "@/units";
-import { pGain } from "@/wasm";
+import { formatAmps, voltageLimitPercent } from "@/units";
+import { pGain, quantumUm } from "@/wasm";
 import { Card, Field } from "./ui";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

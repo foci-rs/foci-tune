@@ -15,7 +15,7 @@ import type {
   TuneState,
   UnscoredReason,
 } from "./api";
-import { type LadderPreview, previewLadder, seedVelocityIRaw } from "./wasm";
+import { expectedDurationSeconds as meanRunSeconds, type LadderPreview, previewLadder, seedVelocityIRaw } from "./wasm";
 
 export type RecommendationKind = "measured" | "interpolated";
 
@@ -319,21 +319,15 @@ export function availableActions(tune: Tune, lock: string | null): Actions {
 
 /** Mean recorded run time of earlier tunes times `runCount`, in seconds; null without any. */
 export function expectedDurationSeconds(tunes: Tune[], runCount: number): number | null {
-  let total = 0;
-  let runs = 0;
+  const runs: [number, number][] = [];
   for (const tune of tunes) {
     for (const step of tune.steps) {
       for (const rung of [...step.rungs, ...(step.drift_rung === null ? [] : [step.drift_rung])]) {
-        for (const t of rung.run_times) {
-          if (t.ended_unix_ms >= t.started_unix_ms) {
-            total += t.ended_unix_ms - t.started_unix_ms;
-            runs += 1;
-          }
-        }
+        for (const t of rung.run_times) runs.push([t.started_unix_ms, t.ended_unix_ms]);
       }
     }
   }
-  return runs === 0 ? null : (total / runs / 1000) * runCount;
+  return meanRunSeconds(runs, runCount);
 }
 
 const AXIS_LABEL: Record<TuneAxis, string> = {

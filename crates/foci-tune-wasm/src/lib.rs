@@ -12,6 +12,9 @@ use foci_tune_rules::probe_estimate::{
 };
 use foci_tune_rules::rungs::{DEFAULT_OCTAVE_DIVISIONS, SEED_VELOCITY_I_RAW};
 use foci_tune_rules::stimulus::{MAX_SPEEDS, MIN_PROBE_EDGES};
+use foci_tune_rules::units::{
+    self, LiveConverted, LiveCursor, LiveRegime, LiveSamples, RUN_STEP_COUNT,
+};
 use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -389,6 +392,115 @@ pub fn default_probe_speed(
         &speeds.to_rust()?.0,
         &context.to_rust()?,
     ))?)
+}
+
+/// The constants live samples need, or the sentence naming the one that is unknown.
+#[derive(Serialize, Tsify)]
+#[serde(untagged)]
+pub enum LiveRegimeOutcome {
+    /// The constants.
+    Regime {
+        /// The constants.
+        regime: LiveRegime,
+    },
+    /// Why live samples cannot be converted.
+    Problem {
+        /// Why, as a sentence.
+        error: String,
+    },
+}
+
+/// Pairs of run start and end times in unix milliseconds.
+#[derive(Deserialize, Tsify)]
+#[serde(transparent)]
+pub struct RunTimes(Vec<(f64, f64)>);
+
+/// Size of one encoder count in micrometres of travel; see [`units::quantum_um`].
+#[wasm_bindgen(js_name = quantumUm)]
+pub fn quantum_um(quantum_units: f64, rotation_distance_mm: f64) -> f64 {
+    units::quantum_um(quantum_units, rotation_distance_mm)
+}
+
+/// The constants live samples need; see [`units::live_regime`].
+#[wasm_bindgen(js_name = liveRegime)]
+pub fn live_regime(
+    batch_clock: f64,
+    run_clock: Option<f64>,
+    run_rotation_distance_mm: Option<f64>,
+    stepper_rotation_distance_mm: Option<f64>,
+) -> Result<Ts<LiveRegimeOutcome>, JsError> {
+    let outcome = match units::live_regime(
+        batch_clock,
+        run_clock,
+        run_rotation_distance_mm,
+        stepper_rotation_distance_mm,
+    ) {
+        Ok(regime) => LiveRegimeOutcome::Regime { regime },
+        Err(error) => LiveRegimeOutcome::Problem { error },
+    };
+    Ok(Ts::from_rust(&outcome)?)
+}
+
+/// One batch of live samples in plot units, the arithmetic of `appendLive`; see
+/// [`units::convert_live_samples`]. `previous` is the last sample before the batch, null for the
+/// first.
+///
+/// # Errors
+///
+/// Throws when the samples or the cursor are malformed.
+#[wasm_bindgen(js_name = convertLiveSamples)]
+pub fn convert_live_samples(
+    samples: Ts<LiveSamples>,
+    regime: Ts<LiveRegime>,
+    first_tick: u32,
+    previous: Option<Ts<LiveCursor>>,
+) -> Result<Ts<LiveConverted>, JsError> {
+    let previous = previous.map(|p| p.to_rust()).transpose()?;
+    let converted = units::convert_live_samples(
+        &samples.to_rust()?,
+        &regime.to_rust()?,
+        first_tick,
+        previous,
+    );
+    Ok(Ts::from_rust(&converted)?)
+}
+
+/// Number of states a run goes through.
+#[wasm_bindgen(js_name = runStepCount)]
+pub fn run_step_count() -> usize {
+    RUN_STEP_COUNT
+}
+
+/// How far along a run is, or null for a state outside the scale; see [`units::run_progress`].
+///
+/// # Errors
+///
+/// Throws when the progress cannot be passed to the page.
+#[wasm_bindgen(js_name = runProgress, unchecked_return_type = "RunProgress | null")]
+pub fn run_progress(
+    state: &str,
+    moving_started_ms: Option<f64>,
+    predicted_s: Option<f64>,
+    now_ms: f64,
+) -> Result<JsValue, JsError> {
+    or_null(units::run_progress(state, moving_started_ms, predicted_s, now_ms).as_ref())
+}
+
+/// The mean recorded run time times `run_count` in seconds, or null without a recorded run; see
+/// [`units::expected_duration_seconds`].
+///
+/// # Errors
+///
+/// Throws when `runs_ms` is not a list of start and end times.
+#[wasm_bindgen(js_name = expectedDurationSeconds, unchecked_return_type = "number | null")]
+pub fn expected_duration_seconds(
+    runs_ms: Ts<RunTimes>,
+    run_count: usize,
+) -> Result<JsValue, JsError> {
+    Ok(
+        units::expected_duration_seconds(&runs_ms.to_rust()?.0, run_count)
+            .map_or(JsValue::NULL, JsValue::from_f64),
+    )
 }
 
 fn or_null<T: Tsify + Serialize>(value: Option<&T>) -> Result<JsValue, JsError> {
