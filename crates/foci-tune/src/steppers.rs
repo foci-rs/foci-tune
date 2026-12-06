@@ -61,30 +61,21 @@ pub struct Stepper {
     pub unusable: Option<String>,
 }
 
-/// Axis travel limits for the bed, from the X and Y steppers.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BedLimits {
-    /// X `(min, max)` in mm.
-    pub x: (f64, f64),
-    /// Y `(min, max)` in mm.
-    pub y: (f64, f64),
-}
+pub use foci_tune_rules::bed::BedLimits;
 
-impl BedLimits {
-    /// Widest limits across the X and Y steppers; `None` when either axis is missing.
-    pub fn from_steppers(steppers: &[Stepper]) -> Option<Self> {
-        let span = |axis: char| {
-            steppers
-                .iter()
-                .filter(|s| s.axis == axis)
-                .map(|s| (s.position_min, s.position_max))
-                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-        };
-        Some(Self {
-            x: span('x')?,
-            y: span('y')?,
-        })
-    }
+/// Widest limits across the X and Y steppers; `None` when either axis is missing.
+pub fn bed_limits(steppers: &[Stepper]) -> Option<BedLimits> {
+    let span = |axis: char| {
+        steppers
+            .iter()
+            .filter(|s| s.axis == axis)
+            .map(|s| (s.position_min, s.position_max))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    };
+    Some(BedLimits {
+        x: span('x')?,
+        y: span('y')?,
+    })
 }
 
 /// Extract the USB serial from a `/dev/serial/by-id/...` path.

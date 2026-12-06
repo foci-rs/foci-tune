@@ -1,5 +1,8 @@
 //! Pure tuning rules for FOCI: no I/O, no async.
 
+pub mod bed;
 pub mod ladder;
+pub mod pattern;
 pub mod rungs;
+pub mod stimulus;
 pub mod units;

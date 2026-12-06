@@ -13,12 +13,10 @@ pub mod export;
 pub mod live;
 pub mod model;
 pub mod moonraker;
-pub mod pattern;
 pub mod run_analysis;
 pub mod server;
 pub mod setup;
 pub mod steppers;
-pub mod stimulus;
 pub mod store;
 pub mod trace;
 pub mod tune;
@@ -26,3 +24,5 @@ pub mod verify;
 pub mod verify_run;
 pub mod watchdog;
 pub mod ws;
+
+pub use foci_tune_rules::{pattern, stimulus};

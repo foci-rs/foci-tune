@@ -41,7 +41,7 @@ use crate::model::{
 };
 use crate::moonraker::{KlippyState, McuVersion, MoonrakerApi};
 use crate::pattern::{Pattern, PatternError, propose_pattern};
-use crate::steppers::{BedLimits, Stepper};
+use crate::steppers::{Stepper, bed_limits};
 use crate::stimulus::{MAX_SPEEDS, RunKind, StimulusError, compose};
 use crate::store::{SessionSummary, Store, StoreError};
 use crate::tune::{
@@ -718,7 +718,7 @@ impl<M: MoonrakerApi + 'static> Api<M> {
             Err(e) => (Vec::new(), Some(e.to_string())),
         };
         let versions = self.engine.mcu_versions(&steppers).await;
-        let limits = BedLimits::from_steppers(&steppers);
+        let limits = bed_limits(&steppers);
         let mut preconditions = Vec::new();
         for s in &steppers {
             let failing = self.engine.preconditions(&s.name).await;
@@ -841,7 +841,7 @@ impl<M: MoonrakerApi + 'static> Api<M> {
             .iter()
             .find(|s| s.name == input.stepper)
             .ok_or_else(|| Precondition::UnknownStepper(input.stepper.clone()))?;
-        let limits = BedLimits::from_steppers(&steppers).ok_or_else(|| {
+        let limits = bed_limits(&steppers).ok_or_else(|| {
             ApiError::new(
                 StatusCode::CONFLICT,
                 "bed limits need stepper_x and stepper_y in the config",
@@ -1465,7 +1465,7 @@ impl<M: MoonrakerApi + 'static> Api<M> {
             .iter()
             .find(|s| s.name == setup.stepper)
             .ok_or_else(|| Precondition::UnknownStepper(setup.stepper.clone()))?;
-        let limits = BedLimits::from_steppers(&steppers).ok_or_else(|| {
+        let limits = bed_limits(&steppers).ok_or_else(|| {
             ApiError::new(
                 StatusCode::CONFLICT,
                 "bed limits need stepper_x and stepper_y in the config",

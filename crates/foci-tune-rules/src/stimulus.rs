@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bed::BedLimits;
 use crate::pattern::{Pattern, PatternError, validate_pattern};
-use crate::steppers::BedLimits;
 
 /// Rest offsets from the pattern start, in mm of stepper travel along the isolating direction.
 pub const REST_OFFSETS_MM: [f64; 8] = [0.0, 0.007, 0.013, 0.021, 0.034, 0.055, 0.089, 0.144];
@@ -23,6 +23,8 @@ pub const MAX_SCRIPT_S: f64 = 900.0;
 /// 75 samples (15 before, 60 after, at 1 kHz) of constant feedforward offset around an edge;
 /// the rest is margin for the planner's segment-boundary changes.
 pub const MIN_TOGGLE_SPACING_S: f64 = 0.1;
+/// Probe runs need at least this many located edges.
+pub const MIN_PROBE_EDGES: usize = 20;
 
 const SEGMENT_MM: f64 = 5.0;
 const SETTLE_LINE: &str = "G4 P500";

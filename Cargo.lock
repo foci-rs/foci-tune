@@ -512,6 +512,7 @@ dependencies = [
  "foci-trace-capture",
  "foci-trace-usb",
  "foci-tune-analysis",
+ "foci-tune-rules",
  "futures-util",
  "libc",
  "nusb",

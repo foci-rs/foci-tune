@@ -1,4 +1,4 @@
-use foci_tune::steppers::{BedLimits, derive_steppers, usb_serial_from_path};
+use foci_tune::steppers::{bed_limits, derive_steppers, usb_serial_from_path};
 use serde_json::{Value, json};
 
 const OUROBOROS_PATH: &str = "/dev/serial/by-id/usb-foci_FOCI_Ouroboros_2600AB12CD34-if00";
@@ -188,7 +188,7 @@ fn two_steppers_claiming_one_channel_leave_the_second_unusable() {
 fn bed_limits_come_from_the_x_and_y_steppers() {
     let steppers = derive_steppers(&corexy_settings(), &serials(&[OUROBOROS_SERIAL]));
 
-    let limits = BedLimits::from_steppers(&steppers).unwrap();
+    let limits = bed_limits(&steppers).unwrap();
 
     assert_eq!(limits.x, (-2.0, 350.0));
     assert_eq!(limits.y, (0.0, 330.0));

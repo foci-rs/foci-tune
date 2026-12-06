@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::steppers::BedLimits;
+use crate::bed::BedLimits;
 
 /// Longest stroke proposed, as toolhead path length in mm.
 const DEFAULT_STROKE_MM: f64 = 200.0;

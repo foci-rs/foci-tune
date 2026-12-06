@@ -9,12 +9,11 @@ use foci_tune_analysis::units::POSITION_UNITS_PER_REV;
 
 use crate::model::{Verification, VerificationCheck};
 use crate::run_analysis::StimulusWindow;
+pub use crate::stimulus::MIN_PROBE_EDGES;
 use crate::stimulus::MIN_TOGGLE_SPACING_S;
 
 /// `applied_request` of a velocity feedforward write, the only write a stimulus makes.
 pub const FEEDFORWARD_REQUEST: u8 = 7;
-/// Probe runs need at least this many located edges.
-pub const MIN_PROBE_EDGES: usize = 20;
 /// Floor of another channel's allowed travel, in its encoder counts.
 const OTHER_CHANNEL_COUNTS: f64 = 16.0;
 /// Another channel may travel this fraction of the declared channel's measured range: on a

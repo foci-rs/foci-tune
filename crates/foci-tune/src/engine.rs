@@ -37,7 +37,7 @@ use crate::model::{
 };
 use crate::moonraker::{KlippyState, McuVersion, MoonrakerApi, PrinterState};
 use crate::run_analysis::{AnalysisInput, analyze, decode_capture, stimulus_window};
-use crate::steppers::{BedLimits, Stepper, derive_steppers};
+use crate::steppers::{BedLimits, Stepper, bed_limits, derive_steppers};
 use crate::stimulus::{RunKind, compose, feedforward_reset_line, velocity_limit_line};
 use crate::store::{Store, build_series};
 use crate::verify_run::{Window, first_failure, verify};
@@ -1673,7 +1673,7 @@ impl<M: MoonrakerApi + 'static> Shared<M> {
             .ok_or_else(|| Precondition::UnknownStepper(stepper.to_owned()))?;
         Ok(Resolved {
             printer,
-            limits: BedLimits::from_steppers(&steppers),
+            limits: bed_limits(&steppers),
             stepper: found,
             steppers,
         })
