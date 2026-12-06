@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { ControlSnapshot, Filters } from "@/api";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { FiltersCard, GainsCard } from "./GainsBlock";
+import { FiltersCard, gainProblems, GainsCard } from "./GainsBlock";
 
 const live = {
   torque_p: 300,
@@ -151,4 +151,15 @@ test("the number inputs and the stepper buttons are the shared shadcn controls",
   const plus = screen.getByRole("button", { name: "Increase Torque filter cutoff by 50 Hz" });
   expect(plus).toHaveAttribute("data-slot", "button");
   expect(plus).toHaveAttribute("data-variant", "outline");
+});
+
+const goodFilters: Filters = { velocity_hz: 500, torque_hz: 1000, position_hz: 500, flux_hz: 1000 };
+
+test("gainProblems names the first gain the run request refuses, as the service says it", () => {
+  const problems = gainProblems({ velocity_p: 841, velocity_i: 40000, position_p: -1 }, goodFilters);
+  expect(problems).toEqual(["gains.velocity_i 40000 is outside 0..=32767"]);
+});
+
+test("gainProblems has nothing to say about writable values", () => {
+  expect(gainProblems({ velocity_p: 841, velocity_i: 412, position_p: 141 }, goodFilters)).toEqual([]);
 });

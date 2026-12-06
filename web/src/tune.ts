@@ -21,7 +21,6 @@ import {
   ladderSizeProblem,
   maxTrackingSpeeds,
   patternMarginMm,
-  pidGainMaxRaw,
   probeMinEdges,
   runStepCount,
 } from "./wasm";
@@ -32,7 +31,6 @@ export type Setup = { stepper: string; pattern: Pattern } & RunSetup;
 export type RunBody = RunRequestBody;
 export type OuterGains = RunRequestBody["gains"];
 
-export const PID_GAIN_MAX_RAW = pidGainMaxRaw();
 export const PATTERN_MARGIN_MM = patternMarginMm();
 export const MAX_TRACKING_SPEEDS = maxTrackingSpeeds();
 export const PROBE_MIN_EDGES = probeMinEdges();

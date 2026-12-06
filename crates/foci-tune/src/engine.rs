@@ -16,8 +16,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use foci_tune_analysis::ladder::{
-    LadderAxis, LadderError, PID_GAIN_MAX_RAW, RungOutcome, StopDecision, interleave, probe_stop,
-    to_raw,
+    LadderAxis, LadderError, PID_GAIN_MAX_RAW, RungOutcome, StopDecision, interleave,
+    is_writable_raw, probe_stop, to_raw,
 };
 use foci_tune_analysis::protocol::{ControlState, Frame, PROTOCOL_VERSION, decode_frame};
 use foci_tune_analysis::signals::{i_gain_param, p_gain_param};
@@ -565,10 +565,7 @@ fn check_gains(g: &Gains) -> Result<(), String> {
         ("position_p", g.position_p),
         ("position_i", g.position_i),
     ];
-    match gains
-        .into_iter()
-        .find(|(_, raw)| !(0..=PID_GAIN_MAX_RAW).contains(raw))
-    {
+    match gains.into_iter().find(|(_, raw)| !is_writable_raw(*raw)) {
         None => Ok(()),
         Some((name, raw)) => Err(format!(
             "{name} raw {raw} is outside 0..={PID_GAIN_MAX_RAW}"

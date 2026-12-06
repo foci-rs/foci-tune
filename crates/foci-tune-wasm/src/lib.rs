@@ -4,7 +4,7 @@ use foci_tune_rules::bed::{self, AxisTravel, BedLimits};
 use foci_tune_rules::gains::{
     self, LadderEntry, LadderFieldErrors, LadderFieldInput, LadderMedian, OuterGains,
 };
-use foci_tune_rules::ladder::{LadderAxis, PID_GAIN_MAX_RAW};
+use foci_tune_rules::ladder::LadderAxis;
 use foci_tune_rules::ladder_preview::{self, LadderPreview};
 use foci_tune_rules::pattern::{self, Isolation, IsolationInput, Pattern};
 use foci_tune_rules::probe_estimate::{
@@ -115,12 +115,6 @@ pub struct RawList(Vec<i32>);
 #[serde(transparent)]
 pub struct NumberList(Vec<f64>);
 
-/// Largest raw gain the stepper accepts.
-#[wasm_bindgen(js_name = pidGainMaxRaw)]
-pub fn pid_gain_max_raw() -> i32 {
-    PID_GAIN_MAX_RAW
-}
-
 /// The raw velocity I seed that stands in for a zero one.
 #[wasm_bindgen(js_name = seedVelocityIRaw)]
 pub fn seed_velocity_i_raw() -> f64 {
@@ -148,6 +142,13 @@ pub fn ladder_field_errors(
 #[wasm_bindgen(js_name = ladderSizeProblem, unchecked_return_type = "string | null")]
 pub fn ladder_size_problem(values: usize, repeats: f64) -> JsValue {
     text_or_null(gains::ladder_size_problem(values, repeats))
+}
+
+/// Why the run request refuses its gain `name` at `raw`, else null; see
+/// [`gains::run_gain_problem`].
+#[wasm_bindgen(js_name = runGainProblem, unchecked_return_type = "string | null")]
+pub fn run_gain_problem(name: &str, raw: f64) -> JsValue {
+    text_or_null(gains::run_gain_problem(name, raw))
 }
 
 /// The sentence refusing the first value outside the raw gain range, else null; see

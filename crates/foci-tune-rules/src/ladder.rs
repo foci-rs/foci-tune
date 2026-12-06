@@ -60,6 +60,11 @@ pub enum LadderError {
     },
 }
 
+/// Whether `FOCI_SET_GAINS` accepts a raw gain: `0..=PID_GAIN_MAX_RAW`.
+pub fn is_writable_raw(raw: i32) -> bool {
+    (0..=PID_GAIN_MAX_RAW).contains(&raw)
+}
+
 /// Converts a shown value to raw and checks it against the `FOCI_SET_GAINS` range.
 ///
 /// # Errors
@@ -68,7 +73,7 @@ pub enum LadderError {
 /// [`PID_GAIN_MAX_RAW`], or the input is not finite.
 pub fn to_raw(shown: f64) -> Result<LadderValue, LadderError> {
     let raw = shown.round() as i32;
-    if shown.is_finite() && (0..=PID_GAIN_MAX_RAW).contains(&raw) {
+    if shown.is_finite() && is_writable_raw(raw) {
         Ok(LadderValue { shown, raw })
     } else {
         Err(LadderError::OutOfRange { shown, raw })

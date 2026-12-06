@@ -18,11 +18,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use bytes::Bytes;
-use foci_tune_analysis::ladder::PID_GAIN_MAX_RAW;
 use foci_tune_analysis::recommend::Extension;
 use foci_tune_analysis::units::POSITION_UNITS_PER_REV;
 use foci_tune_analysis::verdict::Gates;
-use foci_tune_rules::gains::LadderSizeError;
+use foci_tune_rules::gains::{LadderSizeError, run_gain_problem};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -601,13 +600,9 @@ fn parse_kind(body: &Value) -> ApiResult<RunKind> {
 }
 
 fn gain_in_range(name: &str, raw: i32) -> ApiResult<i32> {
-    if (0..=PID_GAIN_MAX_RAW).contains(&raw) {
-        Ok(raw)
-    } else {
-        Err(ApiError::bad_field(
-            name,
-            format!("{name} {raw} is outside 0..={PID_GAIN_MAX_RAW}"),
-        ))
+    match run_gain_problem(name, f64::from(raw)) {
+        None => Ok(raw),
+        Some(problem) => Err(ApiError::bad_field(name, problem)),
     }
 }
 

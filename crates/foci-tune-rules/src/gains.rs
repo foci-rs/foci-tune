@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ladder::{LadderAxis, PID_GAIN_MAX_RAW, default_values, median, to_raw};
+use crate::ladder::{
+    LadderAxis, PID_GAIN_MAX_RAW, default_values, is_writable_raw, median, to_raw,
+};
 use crate::rungs::seed_rung_raw;
 
 const P_GAIN_DIVISOR: f64 = 256.0;
@@ -220,6 +222,15 @@ pub fn raw_gain_problem(values: &[f64]) -> Option<String> {
             "{v} rounds to raw {raw}, outside 0..={PID_GAIN_MAX_RAW}"
         )),
     })
+}
+
+/// Why the run request refuses its gain `name` at `raw`, as the run endpoint says it; `None`
+/// when [`is_writable_raw`] accepts it. A value that is not a whole number is refused with the
+/// same sentence.
+pub fn run_gain_problem(name: &str, raw: f64) -> Option<String> {
+    let whole = raw.is_finite() && raw.fract() == 0.0;
+    let writable = whole && raw.abs() <= f64::from(i32::MAX) && is_writable_raw(raw as i32);
+    (!writable).then(|| format!("{name} {raw} is outside 0..={PID_GAIN_MAX_RAW}"))
 }
 
 /// The shown gains a ladder on `axis` starts with, from the stepper's current gains; see
@@ -642,6 +653,33 @@ mod tests {
             Some("a ladder needs at least one value and one repeat".to_owned())
         );
         assert_eq!(ladder_size_problem(20, 3.0), None);
+    }
+
+    #[test]
+    fn a_run_gain_inside_the_raw_range_has_no_problem() {
+        assert_eq!(run_gain_problem("gains.velocity_p", 0.0), None);
+        assert_eq!(run_gain_problem("gains.velocity_p", 32767.0), None);
+    }
+
+    #[test]
+    fn a_run_gain_outside_the_raw_range_is_refused_as_the_run_request_refuses_it() {
+        assert_eq!(
+            run_gain_problem("gains.velocity_p", 40000.0),
+            Some("gains.velocity_p 40000 is outside 0..=32767".to_owned())
+        );
+        assert_eq!(
+            run_gain_problem("gains.position_p", -1.0),
+            Some("gains.position_p -1 is outside 0..=32767".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_run_gain_that_is_not_a_whole_number_is_refused() {
+        assert_eq!(
+            run_gain_problem("gains.velocity_i", 1.5),
+            Some("gains.velocity_i 1.5 is outside 0..=32767".to_owned())
+        );
+        assert!(run_gain_problem("gains.velocity_i", f64::NAN).is_some());
     }
 
     #[test]

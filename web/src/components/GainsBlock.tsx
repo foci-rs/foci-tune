@@ -1,7 +1,7 @@
 import { useId } from "react";
 import type { ControlSnapshot, Filters, LadderAxis } from "@/api";
-import { PID_GAIN_MAX_RAW, type LadderInput, type OuterGains } from "@/tune";
-import type { LadderFieldErrors } from "@/wasm";
+import type { LadderInput, OuterGains } from "@/tune";
+import { type LadderFieldErrors, runGainProblem } from "@/wasm";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MinusIcon, PlusIcon, RefreshCwIcon, WandSparklesIcon } from "lucide-react";
 import { Button as UiButton } from "@/components/ui/button";
@@ -36,17 +36,21 @@ export function ladderAxisLabel(axis: string): string {
   return a === undefined ? axis : `${a.label} (${a.unit})`;
 }
 
-/** Why the block's values cannot be written; empty when they can. */
+const RUN_GAINS = ["velocity_p", "velocity_i", "position_p"] as const;
+
+/**
+ * Why the block's values cannot be written: the first gain the run request refuses, then every
+ * bad filter; empty when they can.
+ */
 export function gainProblems(gains: OuterGains, filters: Filters): string[] {
   const problems: string[] = [];
-  const gain = (name: string, v: number) => {
-    if (!Number.isInteger(v) || v < 0 || v > PID_GAIN_MAX_RAW) {
-      problems.push(`${name} ${v} is outside 0..=${PID_GAIN_MAX_RAW}`);
+  for (const name of RUN_GAINS) {
+    const problem = runGainProblem(`gains.${name}`, gains[name]);
+    if (problem !== null) {
+      problems.push(problem);
+      break;
     }
-  };
-  gain("velocity P", gains.velocity_p);
-  gain("velocity I", gains.velocity_i);
-  gain("position P", gains.position_p);
+  }
   for (const f of FILTERS) {
     const v = filters[f.key];
     if (!Number.isInteger(v) || v < 0 || v > 65535) {
