@@ -15,15 +15,8 @@ import type {
   TuneState,
   UnscoredReason,
 } from "./api";
-import {
-  cruiseAtSpeed,
-  expectedProbeEdges,
-  PID_GAIN_MAX_RAW,
-  PROBE_MIN_EDGES,
-  probeToggleSpacing,
-  type ProbeEdgeInput,
-} from "./tune";
-import { type LadderPreview, previewLadder } from "./wasm";
+import { cruiseAtSpeed, expectedProbeEdges, PROBE_MIN_EDGES, probeToggleSpacing, type ProbeEdgeInput } from "./tune";
+import { type LadderPreview, previewLadder, seedVelocityIRaw } from "./wasm";
 
 export interface ProbeSpeedChoice {
   speed: number;
@@ -528,9 +521,6 @@ export const DEFAULT_PREPARE: PrepareForm = { seed: null, repeats: 3, lower: -3,
 /** Ordered finest to coarsest. */
 export const STEP_DIVISIONS = [6, 4, 3, 2] as const;
 
-/** How much one step changes the gain, in percent. */
-export const stepPercent = (divisions: number): number => Math.round((2 ** (1 / divisions) - 1) * 100);
-
 export interface PrepareState {
   /** The seed the ladder starts from; null while there is neither a typed nor a live value. */
   seed: number | null;
@@ -627,7 +617,7 @@ export function liveSeed(axis: TuneAxis, control: LiveControl): number | null {
   }
 }
 
-const SEED_VELOCITY_I_RAW = 400;
+const SEED_VELOCITY_I_RAW = seedVelocityIRaw();
 
 /** The axis' name as the steps header shows it, without its unit. */
 export const axisTitle = (axis: TuneAxis): string => GUIDED_STEPS.find((s) => s.id === AXIS_STEP[axis])?.label ?? axis;
@@ -640,17 +630,6 @@ export function stepSentence(step: TuneStep): string {
   if (step.rungs.length === 1) return `1 gain, ${first.raw}, tested ${times}.`;
   const start = step.seed_raw === 0 ? SEED_VELOCITY_I_RAW : step.seed_raw;
   return `${step.rungs.length} gains from ${first.raw} to ${last.raw}, around the starting gain of ${start}, each tested ${times}.`;
-}
-
-/**
- * How many runs the step makes, as the service counts them: every gain is run for each repeat as
- * a recording at each test speed, a probe and a standstill, plus one more such set when the seed's
- * own gain is in the ladder, for the drift check.
- */
-export function plannedRuns(preview: LadderPreview, repeats: number, speedCount: number): number {
-  const perRepeat = speedCount + 2;
-  const seedInLadder = preview.gains.some((g) => g.raw === preview.seedRaw);
-  return preview.gains.length * repeats * perRepeat + (seedInLadder ? perRepeat : 0);
 }
 
 export function formFromStep(step: TuneStep, live: number | null): PrepareForm {
@@ -712,14 +691,6 @@ export function acceptGain(tune: Tune, index: number): string | null {
 export function measuredGains(tune: Tune, index: number): { index: number; label: string }[] {
   const step = tune.steps[index];
   return measuredRows(tune, index).map((r) => ({ index: r.index, label: gainAt(step, r.index) }));
-}
-
-export function manualProblem(value: number): string | null {
-  if (!Number.isFinite(value)) return "Enter a number.";
-  if (!(value > 0)) return "The gain must be above zero.";
-  const raw = Math.round(value);
-  if (raw < 1 || raw > PID_GAIN_MAX_RAW) return "That gain is outside what the stepper accepts.";
-  return null;
 }
 
 export interface ExtensionOffer {

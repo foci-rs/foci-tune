@@ -5,7 +5,8 @@ import { PlayIcon, PlusIcon, TriangleAlertIcon, WandSparklesIcon } from "lucide-
 import { Button as UiButton } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { LadderFieldErrors, LadderInput, Limits, PatternMode } from "@/tune";
+import type { LadderInput, Limits, PatternMode } from "@/tune";
+import type { LadderFieldErrors } from "@/wasm";
 import { BedMap } from "./BedMap";
 import { LadderFields } from "./GainsBlock";
 import { Card } from "./ui";

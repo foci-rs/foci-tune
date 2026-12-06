@@ -51,8 +51,6 @@ import {
   declaredMetrics,
   fallbackPattern,
   DEFAULT_PARAMETERS,
-  defaultLadderValues,
-  ladderFieldErrors,
   loadPattern,
   patternIsolation,
   patternMode,
@@ -81,6 +79,7 @@ import {
   type RunType,
   type Setup,
 } from "@/tune";
+import { defaultLadderValues, ladderFieldErrors } from "@/wasm";
 import { Route as rootRoute } from "./__root";
 
 export const Route = createRoute({

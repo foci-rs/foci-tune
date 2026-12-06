@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type uPlot from "uplot";
-import { ladderPlotData, type LadderEntry } from "@/tune";
+import { ladderPlotData } from "@/tune";
+import type { LadderEntry } from "@/wasm";
 import { axis, PALETTE, PlotPanel, type PlotOptions } from "./PlotPanel";
 
 const MEDIAN_COLOR = "#e5e5e5";

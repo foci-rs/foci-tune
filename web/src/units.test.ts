@@ -1,12 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { diffGains, formatAmps, formatBytes, voltageLimitPercent, formatUm, pGain, quantumUm } from "./units";
+import { diffGains, formatAmps, formatBytes, voltageLimitPercent, formatUm, quantumUm } from "./units";
 
 describe("units", () => {
-  test("pGain divides by 256 and keeps three decimals", () => {
-    expect(pGain(841)).toBe("3.285");
-    expect(pGain(256)).toBe("1.000");
-  });
-
   test("formatUm rounds to whole micrometres", () => {
     expect(formatUm(123.456)).toBe("123 μm");
     expect(formatUm(-0.4)).toBe("0 μm");

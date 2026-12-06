@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { ControlSnapshot, Filters, LadderAxis } from "@/api";
-import { PID_GAIN_MAX_RAW, type LadderFieldErrors, type LadderInput, type OuterGains } from "@/tune";
+import { PID_GAIN_MAX_RAW, type LadderInput, type OuterGains } from "@/tune";
+import type { LadderFieldErrors } from "@/wasm";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MinusIcon, PlusIcon, RefreshCwIcon, WandSparklesIcon } from "lucide-react";
 import { Button as UiButton } from "@/components/ui/button";

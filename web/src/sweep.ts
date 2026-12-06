@@ -1,14 +1,7 @@
 import type { PrinterView, SessionView } from "./api";
 import { finishedMs } from "./components/ResultsTable";
-import {
-  headlineMetric,
-  ladderMedians,
-  runTypeOfKind,
-  sweepOrder,
-  sweepRejectionNotes,
-  TERMINAL_STATES,
-  type RunType,
-} from "./tune";
+import { headlineMetric, runTypeOfKind, sweepOrder, sweepRejectionNotes, TERMINAL_STATES, type RunType } from "./tune";
+import { ladderMedians } from "./wasm";
 
 export function sweepLadderEntries(runs: SessionView["runs"], type: RunType) {
   return [...runs]

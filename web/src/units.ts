@@ -1,9 +1,4 @@
 const POSITION_UNITS_PER_REV = 65536;
-const P_GAIN_DIVISOR = 256;
-
-export function pGain(raw: number): string {
-  return (raw / P_GAIN_DIVISOR).toFixed(3);
-}
 
 export function formatUm(um: number): string {
   const rounded = Math.round(um);

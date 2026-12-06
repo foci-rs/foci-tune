@@ -169,12 +169,7 @@ pub enum Precondition {
     TuneLocked(String),
 }
 
-/// Most values a ladder may list.
-pub const MAX_LADDER_VALUES: usize = 20;
-/// Most repeats per ladder value.
-pub const MAX_LADDER_REPEATS: usize = 10;
-/// Most runs one ladder may queue, values times repeats.
-pub const MAX_LADDER_RUNS: usize = 60;
+pub use foci_tune_rules::gains::{MAX_LADDER_REPEATS, MAX_LADDER_RUNS, MAX_LADDER_VALUES};
 
 /// Why a ladder was not queued; nothing is queued in any of these cases.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -595,12 +590,7 @@ fn check_gains(g: &Gains) -> Result<(), String> {
 }
 
 fn parse_axis(axis: &str) -> Result<LadderAxis, LadderRejected> {
-    match axis {
-        "velocity_p" => Ok(LadderAxis::VelocityP),
-        "velocity_i" | "velocity_i_corner_hz" => Ok(LadderAxis::VelocityI),
-        "position_p" => Ok(LadderAxis::PositionP),
-        other => Err(LadderRejected::UnknownAxis(other.to_owned())),
-    }
+    LadderAxis::from_request_name(axis).ok_or_else(|| LadderRejected::UnknownAxis(axis.to_owned()))
 }
 
 fn rung_outcome(run: &Run) -> RungOutcome {

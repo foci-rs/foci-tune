@@ -51,7 +51,6 @@ import {
   DEFAULT_PREPARE,
   liveControlFor,
   liveSeed,
-  plannedRuns,
   acceptGain,
   extensionOffer,
   gainChecklist,
@@ -75,6 +74,7 @@ import { SweepResultsTable } from "./SweepResultsTable";
 import { TuneRunCard } from "./TuneRunCard";
 import { ActionBar } from "./WorkbenchCards";
 import { Button, Card } from "./ui";
+import { plannedRuns } from "@/wasm";
 
 const isOver = (s: TuneSummary) => s.state === "Done" || s.state === "Abandoned";
 

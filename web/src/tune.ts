@@ -16,19 +16,28 @@ import type {
   SessionView,
   StepperView,
 } from "./api";
+import {
+  ladderMedians,
+  ladderRawProblem,
+  maxLadderRepeats,
+  maxLadderRuns,
+  maxLadderValues,
+  pidGainMaxRaw,
+} from "./wasm";
+import type { LadderEntry } from "./wasm";
 
 export type RunType = RunSetup["type"];
 export type Setup = { stepper: string; pattern: Pattern } & RunSetup;
 export type RunBody = RunRequestBody;
 export type OuterGains = RunRequestBody["gains"];
 
-export const PID_GAIN_MAX_RAW = 0x7fff;
+export const PID_GAIN_MAX_RAW = pidGainMaxRaw();
 export const PATTERN_MARGIN_MM = 10;
 /** Mirrors `MAX_SPEEDS` in the stimulus composer. */
 export const MAX_TRACKING_SPEEDS = 10;
-const MAX_LADDER_VALUES = 20;
-const MAX_LADDER_REPEATS = 10;
-const MAX_LADDER_RUNS = 60;
+const MAX_LADDER_VALUES = maxLadderValues();
+const MAX_LADDER_REPEATS = maxLadderRepeats();
+const MAX_LADDER_RUNS = maxLadderRuns();
 const POSITION_UNITS_PER_REV = 65536;
 
 /** A stroke along X through the bed centre, up to 100 mm and shortened to stay inside the margins. */
@@ -205,54 +214,6 @@ export interface LadderInput {
 
 export type Built<T> = { ok: true; body: T } | { ok: false; error: string };
 
-export interface LadderFieldErrors {
-  values: string | null;
-  runs: string | null;
-  thresholds: string | null;
-}
-
-export function ladderFieldErrors(input: LadderInput, probe: boolean): LadderFieldErrors {
-  const errors: LadderFieldErrors = { values: null, runs: null, thresholds: null };
-  const parts = input.text
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p !== "");
-  const values: number[] = [];
-  if (parts.length === 0) {
-    errors.values = "Enter at least one value, separated by commas.";
-  } else {
-    for (const part of parts) {
-      const v = Number(part);
-      if (!Number.isFinite(v)) {
-        errors.values = `"${part}" is not a number.`;
-        break;
-      }
-      values.push(v);
-    }
-  }
-  if (errors.values === null && values.length > MAX_LADDER_VALUES) {
-    errors.values = `Use at most ${MAX_LADDER_VALUES} values.`;
-  }
-  if (errors.values === null) {
-    for (const v of values) {
-      const raw = Math.round(v);
-      if (raw < 0 || raw > PID_GAIN_MAX_RAW) {
-        errors.values = `${v} is outside the allowed range of 0 to ${PID_GAIN_MAX_RAW} (raw).`;
-        break;
-      }
-    }
-  }
-  if (!Number.isInteger(input.repeats) || input.repeats < 1 || input.repeats > MAX_LADDER_REPEATS) {
-    errors.runs = `Runs per value must be a whole number from 1 to ${MAX_LADDER_REPEATS}.`;
-  } else if (values.length * input.repeats > MAX_LADDER_RUNS) {
-    errors.runs = `A sweep queues at most ${MAX_LADDER_RUNS} runs; this one would queue ${values.length * input.repeats}.`;
-  }
-  if (probe && (!Number.isFinite(input.floor) || !Number.isFinite(input.marginal))) {
-    errors.thresholds = "Stop below damping and Mark as marginal below must be numbers.";
-  }
-  return errors;
-}
-
 /** The ladder request, checked the way the engine checks it so a refusal shows before posting. */
 export function buildLadderRequest(base: RunBody, input: LadderInput): Built<LadderRequestBody> {
   const { session: _session, ...fixed } = base;
@@ -275,12 +236,8 @@ export function buildLadderRequest(base: RunBody, input: LadderInput): Built<Lad
       error: `a ladder queues at most ${MAX_LADDER_RUNS} runs; this one would queue ${runs}`,
     };
   }
-  for (const v of values) {
-    const raw = Math.round(v);
-    if (raw < 0 || raw > PID_GAIN_MAX_RAW) {
-      return { ok: false, error: `${v} rounds to raw ${raw}, outside 0..=${PID_GAIN_MAX_RAW}` };
-    }
-  }
+  const rawProblem = ladderRawProblem(values);
+  if (rawProblem !== null) return { ok: false, error: rawProblem };
   if (!Number.isFinite(input.floor) || !Number.isFinite(input.marginal)) {
     return { ok: false, error: "floor and marginal must be numbers" };
   }
@@ -295,24 +252,6 @@ export function buildLadderRequest(base: RunBody, input: LadderInput): Built<Lad
       marginal: input.marginal,
     },
   };
-}
-
-/**
- * Default rungs from the current gains; the current value itself and out-of-range rungs are
- * left out.
- */
-export function defaultLadderValues(axis: LadderAxis, gains: OuterGains): number[] {
-  const steps = [0, 1, 2, 3, 4, 5];
-  const shown =
-    axis === "velocity_p"
-      ? [-2, -1, 1, 2, 3, 4].map((k) => gains.velocity_p + 100 * k)
-      : axis === "position_p"
-        ? steps.map((k) => gains.position_p - 20 + 20 * k)
-        : [200, 400, 600, 800];
-  return shown.filter((v) => {
-    const raw = Math.round(v);
-    return raw >= 0 && raw <= PID_GAIN_MAX_RAW;
-  });
 }
 
 export interface LiveRegime {
@@ -413,51 +352,6 @@ export function alignSeries(tables: [Column, ...Column[]][]): AlignedColumns {
     }
   }
   return out;
-}
-
-export function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const s = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-}
-
-export interface LadderEntry {
-  value: number | null;
-  metric: number | null;
-  /** Finished `done` with a metric; anything else cannot be assessed. */
-  assessable: boolean;
-}
-
-export interface LadderMedian {
-  value: number;
-  median: number | null;
-  unassessable: boolean;
-}
-
-/**
- * The median per value over its first `repeats` runs in run order, as the ladder stop rule
- * takes it: none until every repeat has finished, and none, marked unassessable, when any of
- * them was not `done` or has no metric.
- */
-export function ladderMedians(entries: LadderEntry[], repeats: number): LadderMedian[] {
-  const groups = new Map<number, LadderEntry[]>();
-  for (const e of entries) {
-    if (e.value === null) continue;
-    groups.set(e.value, [...(groups.get(e.value) ?? []), e]);
-  }
-  return [...groups.keys()]
-    .sort((a, b) => a - b)
-    .map((value) => {
-      const first = (groups.get(value) ?? []).slice(0, repeats);
-      const unassessable = first.some((e) => !e.assessable || e.metric === null);
-      const complete = first.length >= repeats && !unassessable;
-      return {
-        value,
-        median: complete ? median(first.map((e) => e.metric as number)) : null,
-        unassessable,
-      };
-    });
 }
 
 /** `[values, repeat 1, ..., repeat n, median]` for the ladder plot. */

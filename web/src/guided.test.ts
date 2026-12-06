@@ -12,7 +12,6 @@ import {
   liveControlFor,
   liveSeed,
   prepareState,
-  stepPercent,
   skipText,
   nextGuidedStep,
   gainChecklist,
@@ -21,7 +20,6 @@ import {
   changedGains,
   gainText,
   measuredGains,
-  manualProblem,
   extensionOffer,
   fitReasonText,
   standstillCheckNote,
@@ -29,7 +27,6 @@ import {
   stepSentence,
   axisTitle,
   formFromStep,
-  plannedRuns,
   defaultProbeSpeed,
   expectedDurationSeconds,
   nextAxis,
@@ -41,7 +38,6 @@ import {
   stepSummary,
 } from "./guided";
 import { expectedProbeEdges, PROBE_MIN_EDGES } from "./tune";
-import { previewLadder } from "./wasm";
 
 const gains = { velocity_p: 1000, velocity_i: 50, position_p: 800, position_i: 0 };
 const filters = { velocity_hz: 500, torque_hz: 1000, position_hz: 500, flux_hz: 1000 };
@@ -805,10 +801,6 @@ describe("liveControlFor", () => {
 });
 
 describe("step size", () => {
-  test("the offered divisions are 12%, 19%, 26% and 41% apart", () => {
-    expect([6, 4, 3, 2].map(stepPercent)).toEqual([12, 19, 26, 41]);
-  });
-
   test("the form's division is what the ladder is built with", () => {
     const control = { velocity_p: 1000, velocity_i: 50, position_p: 800 };
     const state = prepareState("VelocityP", { ...DEFAULT_PREPARE, divisions: 2, lower: -2, upper: 2 }, control);
@@ -848,23 +840,6 @@ describe("axisTitle", () => {
   test("names the axis without its unit", () => {
     expect(axisTitle("VelocityI")).toBe("Velocity I");
     expect(axisTitle("VelocityP")).toBe("Velocity P");
-  });
-});
-
-describe("plannedRuns", () => {
-  const preview = (range: [number, number]) => {
-    const r = previewLadder("VelocityP", 841, range[0], range[1]);
-    if ("problem" in r) throw new Error(r.problem);
-    return r;
-  };
-  test("is the gains times the repeats times a recording per speed plus a probe and a standstill", () => {
-    expect(plannedRuns(preview([1, 3]), 3, 3)).toBe(3 * 3 * 5);
-  });
-  test("adds one more set when the seed's own gain is in the ladder, for the drift check", () => {
-    expect(plannedRuns(preview([-3, 3]), 3, 3)).toBe(7 * 3 * 5 + 5);
-  });
-  test("matches the service's own count for the default ladder", () => {
-    expect(plannedRuns(preview([-3, 3]), 3, 3)).toBe(110);
   });
 });
 
@@ -1076,23 +1051,6 @@ describe("choosing a gain", () => {
       { index: 0, label: "421" },
       { index: 1, label: "530" },
     ]);
-  });
-
-  test.each([
-    ["VelocityP", 1060, null],
-    ["VelocityP", 0, /above zero/],
-    ["VelocityP", -5, /above zero/],
-    ["VelocityP", 40000, /outside what the stepper accepts/],
-    ["VelocityP", Number.NaN, /number/],
-    ["PositionP", 800.4, null],
-  ] as const)("a typed %s gain of %s: %s", (_axis, value, problem) => {
-    const result = manualProblem(value);
-    if (problem === null) expect(result).toBeNull();
-    else expect(result).toMatch(problem);
-  });
-  test("a velocity I gain stays within what the stepper accepts", () => {
-    expect(manualProblem(50)).toBeNull();
-    expect(manualProblem(100000)).toMatch(/outside what the stepper accepts/);
   });
 });
 

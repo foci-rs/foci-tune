@@ -7,16 +7,13 @@ import {
   buildLadderRequest,
   clampPoint,
   DEFAULT_PARAMETERS,
-  defaultLadderValues,
   headlineMetric,
-  ladderFieldErrors,
   queueInOrder,
   runProgress,
   skipReasonText,
   sweepRejectionNotes,
   runPosition,
   sweepOrder,
-  ladderMedians,
   ladderPlotData,
   patternProblem,
   cruiseAtSpeed,
@@ -43,7 +40,6 @@ import {
   setupFromKind,
   type RunBody,
   type Setup,
-  type LadderInput,
 } from "./tune";
 
 const pattern = { start: [100, 100] as [number, number], end: [200, 200] as [number, number] };
@@ -257,29 +253,6 @@ describe("buildLadderRequest", () => {
   });
 });
 
-describe("defaultLadderValues", () => {
-  test("velocity P is two steps below and four above the current value, in ascending order", () => {
-    expect(defaultLadderValues("velocity_p", { velocity_p: 841, velocity_i: 0, position_p: 0 })).toEqual([
-      641, 741, 941, 1041, 1141, 1241,
-    ]);
-    expect(defaultLadderValues("velocity_p", { velocity_p: 150, velocity_i: 0, position_p: 0 })).toEqual([
-      50, 250, 350, 450, 550,
-    ]);
-  });
-
-  test("omit rungs outside the raw range", () => {
-    expect(defaultLadderValues("position_p", { velocity_p: 0, velocity_i: 0, position_p: 10 })).toEqual([
-      10, 30, 50, 70, 90,
-    ]);
-    expect(defaultLadderValues("velocity_p", { velocity_p: 32500, velocity_i: 0, position_p: 0 })).toEqual([
-      32300, 32400, 32600, 32700,
-    ]);
-    expect(defaultLadderValues("velocity_i", { velocity_p: 0, velocity_i: 0, position_p: 0 })).toEqual([
-      200, 400, 600, 800,
-    ]);
-  });
-});
-
 describe("live conversion", () => {
   const channel = (ticks: number[], tmc: number[], pe: number[]): LiveChannel => ({
     channel: 0,
@@ -355,36 +328,6 @@ describe("ladderPlotData", () => {
       [0.5, null],
       [0.3, null],
     ]);
-  });
-});
-
-describe("ladderMedians", () => {
-  test("a not comparable repeat makes the value unassessable, as the engine's stop rule does", () => {
-    const medians = ladderMedians(
-      [
-        { value: 100, metric: 0.2, assessable: true },
-        { value: 200, metric: 0.3, assessable: true },
-        { value: 100, metric: 0.25, assessable: false },
-        { value: 200, metric: 0.1, assessable: true },
-      ],
-      2,
-    );
-    expect(medians).toEqual([
-      { value: 100, median: null, unassessable: true },
-      { value: 200, median: 0.2, unassessable: false },
-    ]);
-  });
-
-  test("only the first repeats count, in run order", () => {
-    const medians = ladderMedians(
-      [
-        { value: 100, metric: 0.2, assessable: true },
-        { value: 100, metric: 0.4, assessable: true },
-        { value: 100, metric: null, assessable: false },
-      ],
-      2,
-    );
-    expect(medians).toEqual([{ value: 100, median: 0.30000000000000004, unassessable: false }]);
   });
 });
 
@@ -788,60 +731,6 @@ describe("pattern mode", () => {
     expect(patternMode(undefined, proposal, null)).toBe("default");
     expect(patternMode(undefined, proposal, proposal)).toBe("default");
     expect(patternMode(undefined, proposal, other)).toBe("custom");
-  });
-});
-
-describe("ladderFieldErrors", () => {
-  const input = (over: Partial<LadderInput> = {}): LadderInput => ({
-    axis: "velocity_p",
-    text: "100, 120",
-    repeats: 2,
-    floor: 0.05,
-    marginal: 0.08,
-    ...over,
-  });
-  const none = { values: null, runs: null, thresholds: null };
-
-  test("a valid sweep has no errors", () => {
-    expect(ladderFieldErrors(input(), true)).toEqual(none);
-  });
-
-  test("an empty or malformed value list is an error on the values input, in plain words", () => {
-    expect(ladderFieldErrors(input({ text: "  " }), true).values).toBe(
-      "Enter at least one value, separated by commas.",
-    );
-    expect(ladderFieldErrors(input({ text: "100, abc" }), true).values).toBe('"abc" is not a number.');
-  });
-
-  test("too many values, or a value outside the allowed range, belong to the values input", () => {
-    const many = Array.from({ length: 21 }, (_, i) => 100 + i).join(", ");
-    expect(ladderFieldErrors(input({ text: many }), true).values).toBe("Use at most 20 values.");
-    expect(ladderFieldErrors(input({ text: "100, 70000" }), true).values).toBe(
-      "70000 is outside the allowed range of 0 to 32767 (raw).",
-    );
-  });
-
-  test("runs per value and the total number of runs are errors on the runs field", () => {
-    expect(ladderFieldErrors(input({ repeats: 0 }), true).runs).toBe(
-      "Runs per value must be a whole number from 1 to 10.",
-    );
-    expect(ladderFieldErrors(input({ repeats: 11 }), true).runs).toBe(
-      "Runs per value must be a whole number from 1 to 10.",
-    );
-    const many = Array.from({ length: 10 }, (_, i) => 100 + i).join(", ");
-    expect(ladderFieldErrors(input({ text: many, repeats: 7 }), true).runs).toBe(
-      "A sweep queues at most 60 runs; this one would queue 70.",
-    );
-  });
-
-  test("non-numeric thresholds are errors on the thresholds", () => {
-    expect(ladderFieldErrors(input({ floor: Number.NaN }), true).thresholds).toBe(
-      "Stop below damping and Mark as marginal below must be numbers.",
-    );
-  });
-
-  test("the thresholds are not checked for sweeps that have no stop rule", () => {
-    expect(ladderFieldErrors(input({ floor: Number.NaN }), false).thresholds).toBeNull();
   });
 });
 

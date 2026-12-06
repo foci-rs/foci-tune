@@ -21,6 +21,19 @@ pub enum LadderAxis {
     PositionP,
 }
 
+impl LadderAxis {
+    /// The axis named as the ladder request names it: `velocity_p`, `velocity_i` (also
+    /// `velocity_i_corner_hz`) or `position_p`.
+    pub fn from_request_name(name: &str) -> Option<Self> {
+        match name {
+            "velocity_p" => Some(Self::VelocityP),
+            "velocity_i" | "velocity_i_corner_hz" => Some(Self::VelocityI),
+            "position_p" => Some(Self::PositionP),
+            _ => None,
+        }
+    }
+}
+
 /// A ladder value as the operator sees it and as it is written.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LadderValue {
