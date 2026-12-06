@@ -537,12 +537,21 @@ name = "foci-tune-analysis"
 version = "0.1.2"
 dependencies = [
  "foci-trace-proto",
+ "foci-tune-rules",
  "levenberg-marquardt",
  "nalgebra",
  "rayon",
  "realfft",
  "serde",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "foci-tune-rules"
+version = "0.1.2"
+dependencies = [
+ "serde",
  "thiserror",
 ]
 
