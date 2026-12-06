@@ -15,7 +15,13 @@ import type {
   TuneState,
   UnscoredReason,
 } from "./api";
-import { expectedDurationSeconds as meanRunSeconds, type LadderPreview, previewLadder, seedVelocityIRaw } from "./wasm";
+import {
+  expectedDurationSeconds as meanRunSeconds,
+  extensionRung,
+  type LadderPreview,
+  previewLadder,
+  seedVelocityIRaw,
+} from "./wasm";
 
 export type RecommendationKind = "measured" | "interpolated";
 
@@ -644,17 +650,24 @@ export interface ExtensionOffer {
   text: string;
 }
 
-/** Offered only when the best gain is at the end of the range. */
+/** Offered only when the best gain is at the end of the range and the service can add the next gain. */
 export function extensionOffer(tune: Tune, index: number): ExtensionOffer | null {
   const step = tune.steps[index];
   const extend = stepSummary(tune, index).extend;
   const best = step.assessment?.best;
   if (extend === null || best === null || best === undefined) return null;
-  const base = step.seed_raw === 0 ? SEED_VELOCITY_I_RAW : step.seed_raw;
+  const rung = extensionRung(
+    step.axis,
+    step.seed_raw,
+    step.octave_divisions,
+    step.lower_k,
+    step.upper_k,
+    extend,
+    step.rungs.map((r) => r.raw),
+  );
+  if ("problem" in rung) return null;
   const below = extend === "Below";
-  const k = below ? step.lower_k - 1 : step.upper_k + 1;
-  const shown = base * 2 ** (k / step.octave_divisions);
-  const gain = String(Math.round(shown));
+  const gain = String(rung.raw);
   const runs = step.repeats * (tune.setup.speeds_mm_s.length + 2);
   return {
     direction: below ? "below" : "above",

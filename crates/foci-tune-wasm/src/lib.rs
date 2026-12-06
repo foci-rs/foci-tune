@@ -10,7 +10,9 @@ use foci_tune_rules::pattern::{self, Isolation, IsolationInput, Pattern};
 use foci_tune_rules::probe_estimate::{
     self, ProbeEdgeInput, ProbeSpeedChoice, ProbeSpeedContext, ProbeToggleInput, ToggleSpacing,
 };
-use foci_tune_rules::rungs::{DEFAULT_OCTAVE_DIVISIONS, SEED_VELOCITY_I_RAW};
+use foci_tune_rules::rungs::{
+    self, DEFAULT_OCTAVE_DIVISIONS, Extension, ExtensionRung, SEED_VELOCITY_I_RAW,
+};
 use foci_tune_rules::stimulus::{MAX_SPEEDS, MIN_PROBE_EDGES};
 use foci_tune_rules::units::{
     self, LiveConverted, LiveCursor, LiveRegime, LiveSamples, RUN_STEP_COUNT,
@@ -55,6 +57,58 @@ pub fn preview_ladder(
         };
     Ok(Ts::from_rust(&outcome)?)
 }
+
+/// The rung an extension adds, or the sentence explaining why the ladder cannot be extended.
+#[derive(Serialize, Tsify)]
+#[serde(untagged)]
+pub enum ExtensionRungOutcome {
+    /// The rung the service would add.
+    Rung(ExtensionRung),
+    /// The extension is refused.
+    Problem {
+        /// Why, as a sentence.
+        problem: String,
+    },
+}
+
+/// The rung one exponent beyond the ladder's end in direction `ext`; see
+/// [`rungs::extension_rung`]. `measured_raws` are the raw values of the ladder's rungs.
+///
+/// # Errors
+///
+/// Throws when `axis` is not a ladder axis, `ext` not a direction or `measured_raws` not a list
+/// of numbers.
+#[wasm_bindgen(js_name = extensionRung)]
+pub fn extension_rung(
+    axis: Ts<LadderAxis>,
+    seed_raw: i32,
+    divisions: u32,
+    lower_k: i32,
+    upper_k: i32,
+    ext: Ts<Extension>,
+    measured_raws: Ts<RawList>,
+) -> Result<Ts<ExtensionRungOutcome>, JsError> {
+    let outcome = match rungs::extension_rung(
+        axis.to_rust()?,
+        seed_raw,
+        divisions,
+        lower_k,
+        upper_k,
+        ext.to_rust()?,
+        &measured_raws.to_rust()?.0,
+    ) {
+        Ok(rung) => ExtensionRungOutcome::Rung(rung),
+        Err(refused) => ExtensionRungOutcome::Problem {
+            problem: refused.to_string(),
+        },
+    };
+    Ok(Ts::from_rust(&outcome)?)
+}
+
+/// A list of raw gains.
+#[derive(Serialize, Deserialize, Tsify)]
+#[serde(transparent)]
+pub struct RawList(Vec<i32>);
 
 /// A list of numbers.
 #[derive(Serialize, Deserialize, Tsify)]

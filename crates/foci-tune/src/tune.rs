@@ -11,7 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use foci_tune_analysis::ladder::{LadderAxis, LadderValue, RungOutcome, to_raw};
 use foci_tune_analysis::recommend::{Extension, Recommendation, Recommended, recommend};
 use foci_tune_analysis::rungs::{
-    DEFAULT_OCTAVE_DIVISIONS, RungNote, Rungs, SeedRefused, rung_values, rung_values_in, seed_from,
+    DEFAULT_OCTAVE_DIVISIONS, ExtensionRung, RungNote, Rungs, SeedRefused, extension_rung,
+    rung_values, rung_values_in, seed_from,
 };
 use foci_tune_analysis::verdict::{
     DriftVerdict, Gates, Halt, LadderAssessment, Pause, RepeatResult, Waivers, assess_ladder_at,
@@ -1183,36 +1184,27 @@ impl<M: MoonrakerApi + 'static> TuneScheduler<M> {
                 "the recommendation does not offer this extension".to_owned(),
             ));
         }
-        let k = match ext {
-            Extension::Below => step.lower_k - 1,
-            Extension::Above => step.upper_k + 1,
-        };
-        let Some(value) = rung_values_in(step.axis, step.seed_raw, step.octave_divisions, k, k)
-            .values
-            .first()
-            .copied()
-        else {
-            return Err(TuneError::NoExtension(
-                "The next gain is outside what the stepper accepts, so the ladder can't be extended that way."
-                    .to_owned(),
-            ));
-        };
-        if step.rungs.iter().any(|r| r.raw == value.raw) {
-            return Err(TuneError::NoExtension(
-                "The next gain would be the same as one already measured, so the ladder can't be extended that way."
-                    .to_owned(),
-            ));
-        }
+        let raws: Vec<i32> = step.rungs.iter().map(|r| r.raw).collect();
+        let ExtensionRung { k, shown, raw } = extension_rung(
+            step.axis,
+            step.seed_raw,
+            step.octave_divisions,
+            step.lower_k,
+            step.upper_k,
+            ext,
+            &raws,
+        )
+        .map_err(|refused| TuneError::NoExtension(refused.to_string()))?;
         s.engine.check(&record.setup.stepper).await?;
         let index = match ext {
             Extension::Below => {
                 step.lower_k = k;
-                step.rungs.insert(0, rung_record(value.shown, value.raw));
+                step.rungs.insert(0, rung_record(shown, raw));
                 0
             }
             Extension::Above => {
                 step.upper_k = k;
-                step.rungs.push(rung_record(value.shown, value.raw));
+                step.rungs.push(rung_record(shown, raw));
                 step.rungs.len() - 1
             }
         };

@@ -1020,6 +1020,19 @@ describe("extensionOffer", () => {
     expect(offer.gain).toBe("2119");
     expect(offer.text).toMatch(/high end.*a higher gain may be better/);
   });
+  test("no offer when the next gain cannot be written, as the service refuses it", () => {
+    const t = speeds2("Above", 2);
+    t.steps[0].seed_raw = 20000;
+    t.steps[0].upper_k = 2;
+    expect(extensionOffer(t, 0)).toBeNull();
+  });
+  test("no offer when the next gain repeats a measured one, as the service refuses it", () => {
+    const t = speeds2("Below", 0);
+    t.steps[0].seed_raw = 4;
+    t.steps[0].lower_k = -1;
+    t.steps[0].rungs = [rung(0, { raw: 3, shown: 3 }), rung(1, { raw: 4, shown: 4 }), rung(2, { raw: 5, shown: 5 })];
+    expect(extensionOffer(t, 0)).toBeNull();
+  });
 });
 
 describe("nextGuidedStep", () => {

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::rungs::Extension;
+
 use crate::verdict::LadderAssessment;
 
 /// Why no gain could be recommended.
@@ -28,15 +30,6 @@ pub enum Recommendation {
         /// Adjacent rung indices whose gains bracket `shown`.
         between: (usize, usize),
     },
-}
-
-/// Direction in which extending the ladder may find a better gain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Extension {
-    /// The best rung is the lowest of the ladder.
-    Below,
-    /// The best rung is the highest of the ladder.
-    Above,
 }
 
 /// A recommendation plus an optional offer to extend the ladder.

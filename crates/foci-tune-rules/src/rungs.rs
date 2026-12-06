@@ -126,3 +126,140 @@ pub fn rung_values_in(
     }
     rungs
 }
+
+/// Direction in which extending the ladder may find a better gain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+pub enum Extension {
+    /// The best rung is the lowest of the ladder.
+    Below,
+    /// The best rung is the highest of the ladder.
+    Above,
+}
+
+/// The rung an extension adds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+pub struct ExtensionRung {
+    /// Rung exponent: one below the ladder's lower end or one above its upper end.
+    pub k: i32,
+    /// Unrounded gain.
+    pub shown: f64,
+    /// Gain as written to the stepper.
+    pub raw: i32,
+}
+
+/// Why the ladder cannot be extended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ExtensionRefused {
+    /// The next gain cannot be written, or rounds to zero.
+    #[error(
+        "The next gain is outside what the stepper accepts, so the ladder can't be extended that way."
+    )]
+    OutOfRange,
+    /// The next gain rounds to a raw value already measured.
+    #[error(
+        "The next gain would be the same as one already measured, so the ladder can't be extended that way."
+    )]
+    RepeatsMeasured,
+}
+
+/// The rung one exponent beyond the ladder's `lower_k` or `upper_k` end, as [`rung_values_in`]
+/// computes it. `measured_raws` are the raw values of the ladder's rungs.
+///
+/// # Errors
+///
+/// Returns [`ExtensionRefused`] when the rung cannot be written or repeats a measured raw value.
+pub fn extension_rung(
+    axis: LadderAxis,
+    seed_raw: i32,
+    divisions: u32,
+    lower_k: i32,
+    upper_k: i32,
+    ext: Extension,
+    measured_raws: &[i32],
+) -> Result<ExtensionRung, ExtensionRefused> {
+    let k = match ext {
+        Extension::Below => lower_k - 1,
+        Extension::Above => upper_k + 1,
+    };
+    let value = rung_values_in(axis, seed_raw, divisions, k, k)
+        .values
+        .first()
+        .copied()
+        .ok_or(ExtensionRefused::OutOfRange)?;
+    if measured_raws.contains(&value.raw) {
+        return Err(ExtensionRefused::RepeatsMeasured);
+    }
+    Ok(ExtensionRung {
+        k,
+        shown: value.shown,
+        raw: value.raw,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extension_above_is_the_next_exponent_past_the_upper_end() {
+        let rung = extension_rung(LadderAxis::VelocityP, 1000, 3, -3, 3, Extension::Above, &[]);
+
+        assert_eq!(
+            rung,
+            Ok(ExtensionRung {
+                k: 4,
+                shown: 1000.0 * 2f64.powf(4.0 / 3.0),
+                raw: 2520
+            })
+        );
+    }
+
+    #[test]
+    fn an_extension_below_of_a_zero_velocity_i_seed_starts_from_the_stand_in_seed() {
+        let rung = extension_rung(LadderAxis::VelocityI, 0, 3, -3, 3, Extension::Below, &[]);
+
+        assert_eq!(rung.map(|r| (r.k, r.raw)), Ok((-4, 159)));
+    }
+
+    #[test]
+    fn an_extension_whose_gain_cannot_be_written_is_refused() {
+        let rung = extension_rung(
+            LadderAxis::VelocityP,
+            20000,
+            3,
+            -3,
+            2,
+            Extension::Above,
+            &[],
+        );
+
+        assert_eq!(rung, Err(ExtensionRefused::OutOfRange));
+        assert_eq!(
+            ExtensionRefused::OutOfRange.to_string(),
+            "The next gain is outside what the stepper accepts, so the ladder can't be extended \
+             that way."
+        );
+    }
+
+    #[test]
+    fn an_extension_that_repeats_a_measured_gain_is_refused() {
+        let rung = extension_rung(
+            LadderAxis::VelocityP,
+            4,
+            3,
+            -1,
+            1,
+            Extension::Below,
+            &[3, 4, 5],
+        );
+
+        assert_eq!(rung, Err(ExtensionRefused::RepeatsMeasured));
+        assert_eq!(
+            ExtensionRefused::RepeatsMeasured.to_string(),
+            "The next gain would be the same as one already measured, so the ladder can't be \
+             extended that way."
+        );
+    }
+}
