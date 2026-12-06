@@ -158,14 +158,6 @@ pub fn pattern_problem(p: &Pattern, limits: &BedLimits) -> Option<String> {
     }
 }
 
-/// Whether both points lie inside the axis limits minus the margin, however short the stroke.
-pub fn pattern_inside(p: &Pattern, limits: &BedLimits) -> bool {
-    !matches!(
-        validate_pattern(p, limits),
-        Err(PatternError::OutsideLimits)
-    )
-}
-
 /// A stroke along X through the bed centre, up to 100 mm and shortened to stay inside the
 /// margins.
 pub fn fallback_pattern(limits: &BedLimits) -> Pattern {
@@ -397,17 +389,6 @@ mod tests {
     fn a_point_is_clamped_to_the_limits_minus_the_margin() {
         assert_eq!(clamp_point((-5.0, 400.0), &LIMITS), (10.0, 240.0));
         assert_eq!(clamp_point((50.0, 60.0), &LIMITS), (50.0, 60.0));
-    }
-
-    #[test]
-    fn a_pattern_on_the_margin_is_inside() {
-        assert!(pattern_inside(&pattern(10.0, 10.0, 290.0, 240.0), &LIMITS));
-    }
-
-    #[test]
-    fn a_pattern_past_the_margin_is_not_inside() {
-        assert!(!pattern_inside(&pattern(9.9, 10.0, 290.0, 240.0), &LIMITS));
-        assert!(!pattern_inside(&pattern(10.0, 10.0, 290.0, 240.1), &LIMITS));
     }
 
     fn bed(max: f64) -> BedLimits {

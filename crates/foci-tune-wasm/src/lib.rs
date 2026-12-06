@@ -240,16 +240,6 @@ pub fn pattern_problem(p: Ts<Pattern>, limits: Ts<BedLimits>) -> Result<JsValue,
     )))
 }
 
-/// Whether both points lie inside the limits minus the margin; see [`pattern::pattern_inside`].
-///
-/// # Errors
-///
-/// Throws when `p` is not a pattern or `limits` are not bed limits.
-#[wasm_bindgen(js_name = patternInside)]
-pub fn pattern_inside(p: Ts<Pattern>, limits: Ts<BedLimits>) -> Result<bool, JsError> {
-    Ok(pattern::pattern_inside(&p.to_rust()?, &limits.to_rust()?))
-}
-
 /// A stroke along X through the bed centre, shortened to fit; see [`pattern::fallback_pattern`].
 ///
 /// # Errors
