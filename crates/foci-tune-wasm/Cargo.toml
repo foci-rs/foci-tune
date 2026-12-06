@@ -1,0 +1,17 @@
+[package]
+name = "foci-tune-wasm"
+description = "The foci-tune rules compiled to WebAssembly for the web UI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+foci-tune-rules = { path = "../foci-tune-rules", features = ["wasm"] }
+serde = { version = "1.0.229", features = ["derive"] }
+tsify = { version = "0.5.8", default-features = false, features = ["js"] }
+wasm-bindgen = "=0.2.130"

@@ -30,7 +30,6 @@ import {
   axisTitle,
   formFromStep,
   plannedRuns,
-  previewLadder,
   defaultProbeSpeed,
   expectedDurationSeconds,
   nextAxis,
@@ -42,6 +41,7 @@ import {
   stepSummary,
 } from "./guided";
 import { expectedProbeEdges, PROBE_MIN_EDGES } from "./tune";
+import { previewLadder } from "./wasm";
 
 const gains = { velocity_p: 1000, velocity_i: 50, position_p: 800, position_i: 0 };
 const filters = { velocity_hz: 500, torque_hz: 1000, position_hz: 500, flux_hz: 1000 };
@@ -750,61 +750,6 @@ describe("liveSeed", () => {
   });
 });
 
-describe("previewLadder", () => {
-  const gainsOf = (r: ReturnType<typeof previewLadder>) => ("problem" in r ? [] : r.gains.map((g) => [g.step, g.raw]));
-
-  test("a P ladder is the seed times 2^(k/3), rounded", () => {
-    expect(gainsOf(previewLadder("VelocityP", 1000, -3, 3))).toEqual([
-      [-3, 500],
-      [-2, 630],
-      [-1, 794],
-      [0, 1000],
-      [1, 1260],
-      [2, 1587],
-      [3, 2000],
-    ]);
-  });
-
-  test("a step whose gain cannot be written is left out with its reason", () => {
-    const r = previewLadder("VelocityP", 30000, 0, 3);
-    if ("problem" in r) throw new Error(r.problem);
-    expect(r.gains.map((g) => g.step)).toEqual([0]);
-    expect(r.left.map((l) => l.step)).toEqual([1, 2, 3]);
-    expect(r.left[0].reason).toMatch(/outside what the stepper accepts/);
-  });
-
-  test("steps that round to the same gain keep the first and name it", () => {
-    const r = previewLadder("VelocityP", 4, -2, -1);
-    if ("problem" in r) throw new Error(r.problem);
-    expect(r.gains.map((g) => [g.step, g.raw])).toEqual([[-2, 3]]);
-    expect(r.left).toEqual([
-      expect.objectContaining({ step: -1, reason: expect.stringMatching(/same gain as step -2/) }),
-    ]);
-  });
-
-  test("a gain that rounds to zero is left out", () => {
-    const r = previewLadder("VelocityP", 1, -4, -4);
-    if ("problem" in r) throw new Error(r.problem);
-    expect(r.left.some((l) => /rounds to zero/.test(l.reason))).toBe(true);
-  });
-
-  test("a zero velocity I seed stands in as the default raw seed of 400", () => {
-    const r = previewLadder("VelocityI", 0, 0, 0);
-    if ("problem" in r) throw new Error(r.problem);
-    expect(r.gains[0].raw).toBe(400);
-  });
-
-  test.each([
-    ["VelocityP", 0, /can't be zero/],
-    ["PositionP", 0, /can't be zero/],
-    ["VelocityP", 0.2, /too small/],
-    ["VelocityP", 40000, /outside what the stepper accepts/],
-  ] as const)("a %s seed of %d is a problem with a sentence", (axis, seed, pattern) => {
-    const r = previewLadder(axis, seed, -3, 3);
-    expect("problem" in r && r.problem).toMatch(pattern);
-  });
-});
-
 describe("prepareState", () => {
   const control = { velocity_p: 1000, velocity_i: 50, position_p: 800 };
 
@@ -862,11 +807,6 @@ describe("liveControlFor", () => {
 describe("step size", () => {
   test("the offered divisions are 12%, 19%, 26% and 41% apart", () => {
     expect([6, 4, 3, 2].map(stepPercent)).toEqual([12, 19, 26, 41]);
-  });
-
-  test("a finer division spaces the same steps closer", () => {
-    const r = previewLadder("VelocityP", 1000, -3, 3, 6);
-    expect("problem" in r ? [] : r.gains.map((g) => g.raw)).toEqual([707, 794, 891, 1000, 1122, 1260, 1414]);
   });
 
   test("the form's division is what the ladder is built with", () => {

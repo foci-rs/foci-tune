@@ -12,12 +12,23 @@ fn main() {
 
     for path in [
         "src",
+        "scripts",
         "index.html",
         "package.json",
         "package-lock.json",
         "vite.config.ts",
     ] {
         println!("cargo:rerun-if-changed={}", web.join(path).display());
+    }
+    // The web build compiles these crates to WebAssembly.
+    let crates = Path::new(&manifest).join("..");
+    for path in [
+        "foci-tune-rules/src",
+        "foci-tune-rules/Cargo.toml",
+        "foci-tune-wasm/src",
+        "foci-tune-wasm/Cargo.toml",
+    ] {
+        println!("cargo:rerun-if-changed={}", crates.join(path).display());
     }
     println!("cargo:rerun-if-env-changed=FOCI_TUNE_SKIP_WEB");
 

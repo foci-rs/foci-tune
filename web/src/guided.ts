@@ -23,6 +23,7 @@ import {
   probeToggleSpacing,
   type ProbeEdgeInput,
 } from "./tune";
+import { type LadderPreview, previewLadder } from "./wasm";
 
 export interface ProbeSpeedChoice {
   speed: number;
@@ -626,61 +627,7 @@ export function liveSeed(axis: TuneAxis, control: LiveControl): number | null {
   }
 }
 
-export interface LadderGain {
-  step: number;
-  shown: number;
-  raw: number;
-}
-
-export interface LadderPreview {
-  /** The written value of the seed itself, whether or not the range includes it. */
-  seedRaw: number;
-  gains: LadderGain[];
-  left: { step: number; shown: number; reason: string }[];
-}
-
 const SEED_VELOCITY_I_RAW = 400;
-
-/**
- * The gains a ladder will try, as the service works them out: the seed times 2^(step/3), rounded
- * to the written value. Gains that cannot be written, round to zero or repeat an earlier gain are
- * left out with the reason. A seed the service would refuse is a problem in words.
- */
-export function previewLadder(
-  axis: TuneAxis,
-  seed: number,
-  lower: number,
-  upper: number,
-  divisions = 3,
-): LadderPreview | { problem: string } {
-  const writable = (shown: number, raw: number) => Number.isFinite(shown) && raw >= 0 && raw <= PID_GAIN_MAX_RAW;
-  let seedRaw: number;
-  if (seed === 0) {
-    if (axis !== "VelocityI") return { problem: "The seed can't be zero. Use a value above zero, or the live value." };
-    seedRaw = 0;
-  } else {
-    seedRaw = Math.round(seed);
-    if (!writable(seed, seedRaw)) return { problem: `${seed} is outside what the stepper accepts.` };
-    if (seedRaw === 0)
-      return { problem: "The seed is too small: it rounds to zero when written to the stepper. Use a larger value." };
-  }
-  const base = seedRaw === 0 ? SEED_VELOCITY_I_RAW : seedRaw;
-  const preview: LadderPreview = { seedRaw: Math.round(base), gains: [], left: [] };
-  for (let step = lower; step <= upper; step += 1) {
-    const shown = base * 2 ** (step / divisions);
-    const raw = Math.round(shown);
-    if (!writable(shown, raw)) {
-      preview.left.push({ step, shown, reason: "is outside what the stepper accepts" });
-    } else if (raw === 0) {
-      preview.left.push({ step, shown, reason: "rounds to zero" });
-    } else {
-      const kept = preview.gains.find((g) => g.raw === raw);
-      if (kept === undefined) preview.gains.push({ step, shown, raw });
-      else preview.left.push({ step, shown, reason: `is the same gain as step ${kept.step}` });
-    }
-  }
-  return preview;
-}
 
 /** The axis' name as the steps header shows it, without its unit. */
 export const axisTitle = (axis: TuneAxis): string => GUIDED_STEPS.find((s) => s.id === AXIS_STEP[axis])?.label ?? axis;

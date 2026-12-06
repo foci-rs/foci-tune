@@ -1,7 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach } from "vitest";
+import { initSync } from "./wasm";
 import { resetWorkbench } from "./workbench";
+
+initSync({ module: readFileSync(path.join(import.meta.dirname, "wasm", "index_bg.wasm")) });
 
 afterEach(cleanup);
 

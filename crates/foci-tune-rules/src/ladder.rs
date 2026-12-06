@@ -10,6 +10,7 @@ const VELOCITY_I_DEFAULTS: [f64; 4] = [200.0, 400.0, 600.0, 800.0];
 
 /// The single axis a ladder varies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
 pub enum LadderAxis {
     /// Velocity P gain, entered as a raw value.
     VelocityP,

@@ -1,5 +1,12 @@
 [workspace]
-members = ["crates/foci-tune-analysis", "crates/foci-tune-rules", "crates/foci-tune"]
+members = [
+    "crates/foci-tune-analysis",
+    "crates/foci-tune-rules",
+    "crates/foci-tune-wasm",
+    "crates/foci-tune",
+]
+# foci-tune-wasm is built for wasm32 by the web UI's `build:wasm` script, not by default.
+default-members = ["crates/foci-tune-analysis", "crates/foci-tune-rules", "crates/foci-tune"]
 resolver = "3"
 
 [workspace.package]

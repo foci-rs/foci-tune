@@ -10,3 +10,9 @@ repository.workspace = true
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
+tsify = { version = "0.5.8", default-features = false, features = ["js"], optional = true }
+wasm-bindgen = { version = "=0.2.130", optional = true }
+
+[features]
+# TypeScript declarations and wasm-bindgen conversions for the types foci-tune-wasm exports.
+wasm = ["dep:tsify", "dep:wasm-bindgen"]

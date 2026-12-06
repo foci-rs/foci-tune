@@ -2,6 +2,7 @@
 
 pub mod bed;
 pub mod ladder;
+pub mod ladder_preview;
 pub mod pattern;
 pub mod rungs;
 pub mod stimulus;
