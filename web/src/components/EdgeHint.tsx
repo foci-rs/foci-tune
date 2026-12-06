@@ -1,4 +1,4 @@
-import type { ProbeEdgeHint } from "@/tune";
+import type { ProbeEdgeHint } from "@/wasm";
 
 const NOTE_CLASS = {
   caution: "rounded border border-amber-500/60 px-2 py-1 text-xs text-amber-300",

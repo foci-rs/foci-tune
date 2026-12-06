@@ -7,7 +7,11 @@ use foci_tune_rules::gains::{
 use foci_tune_rules::ladder::{LadderAxis, PID_GAIN_MAX_RAW};
 use foci_tune_rules::ladder_preview::{self, LadderPreview};
 use foci_tune_rules::pattern::{self, Isolation, IsolationInput, Pattern};
+use foci_tune_rules::probe_estimate::{
+    self, ProbeEdgeInput, ProbeSpeedChoice, ProbeSpeedContext, ProbeToggleInput, ToggleSpacing,
+};
 use foci_tune_rules::rungs::{DEFAULT_OCTAVE_DIVISIONS, SEED_VELOCITY_I_RAW};
+use foci_tune_rules::stimulus::{MAX_SPEEDS, MIN_PROBE_EDGES};
 use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -263,6 +267,135 @@ pub fn pattern_isolation(input: Ts<IsolationInput>) -> Result<Ts<Isolation>, JsE
     Ok(Ts::from_rust(&pattern::pattern_isolation(
         &input.to_rust()?,
     ))?)
+}
+
+/// Most speeds a tracking run may ask for.
+#[wasm_bindgen(js_name = maxTrackingSpeeds)]
+pub fn max_tracking_speeds() -> usize {
+    MAX_SPEEDS
+}
+
+/// Probe runs need at least this many located edges.
+#[wasm_bindgen(js_name = probeMinEdges)]
+pub fn probe_min_edges() -> usize {
+    MIN_PROBE_EDGES
+}
+
+/// The cruise a stroke leaves at a stepper speed and the toolhead acceleration, or null; see
+/// [`probe_estimate::cruise_at_speed`].
+///
+/// # Errors
+///
+/// Throws when `p` is not a pattern.
+#[wasm_bindgen(js_name = cruiseAtSpeed, unchecked_return_type = "Cruise | null")]
+pub fn cruise_at_speed(
+    p: Ts<Pattern>,
+    kinematics: &str,
+    speed_mm_s: f64,
+    max_accel: f64,
+) -> Result<JsValue, JsError> {
+    let cruise = probe_estimate::cruise_at_speed(&p.to_rust()?, kinematics, speed_mm_s, max_accel);
+    or_null(cruise.as_ref())
+}
+
+/// Whether a run at these stepper speeds is sent above the toolhead's velocity limit; see
+/// [`probe_estimate::needs_velocity_raise`].
+///
+/// # Errors
+///
+/// Throws when `speeds_mm_s` is not a list of numbers.
+#[wasm_bindgen(js_name = needsVelocityRaise)]
+pub fn needs_velocity_raise(
+    speeds_mm_s: Ts<NumberList>,
+    kinematics: &str,
+    max_velocity: f64,
+) -> Result<bool, JsError> {
+    Ok(probe_estimate::needs_velocity_raise(
+        &speeds_mm_s.to_rust()?.0,
+        kinematics,
+        max_velocity,
+    ))
+}
+
+/// The probe's predicted time between gain toggles, or null; see
+/// [`probe_estimate::probe_toggle_spacing`].
+///
+/// # Errors
+///
+/// Throws when `p` is not a pattern.
+#[wasm_bindgen(js_name = probeToggleSpacing, unchecked_return_type = "ToggleSpacing | null")]
+pub fn probe_toggle_spacing(
+    p: Ts<Pattern>,
+    kinematics: &str,
+    speed_mm_s: f64,
+    segments: f64,
+) -> Result<JsValue, JsError> {
+    let spacing = probe_estimate::probe_toggle_spacing(&ProbeToggleInput {
+        pattern: p.to_rust()?,
+        kinematics: kinematics.to_owned(),
+        speed_mm_s,
+        segments_between_toggles: segments,
+    });
+    or_null(spacing.as_ref())
+}
+
+/// Why the probe's edge detector would find no edges at this spacing, else null; see
+/// [`probe_estimate::toggle_spacing_problem`].
+///
+/// # Errors
+///
+/// Throws when `s` is not a toggle spacing.
+#[wasm_bindgen(js_name = toggleSpacingProblem, unchecked_return_type = "string | null")]
+pub fn toggle_spacing_problem(s: Ts<ToggleSpacing>) -> Result<JsValue, JsError> {
+    Ok(text_or_null(probe_estimate::toggle_spacing_problem(
+        &s.to_rust()?,
+    )))
+}
+
+/// The fewest strokes whose expected edges reach the steady-estimate bar, or null; see
+/// [`probe_estimate::suggested_probe_strokes`].
+///
+/// # Errors
+///
+/// Throws when `input` is not a probe setup.
+#[wasm_bindgen(js_name = suggestedProbeStrokes, unchecked_return_type = "number | null")]
+pub fn suggested_probe_strokes(input: Ts<ProbeToggleInput>) -> Result<JsValue, JsError> {
+    Ok(probe_estimate::suggested_probe_strokes(&input.to_rust()?)
+        .map_or(JsValue::NULL, |n| JsValue::from_f64(n as f64)))
+}
+
+/// The probe edge estimate as a note, or null; see [`probe_estimate::probe_edge_hint`].
+///
+/// # Errors
+///
+/// Throws when `input` is not a probe setup.
+#[wasm_bindgen(js_name = probeEdgeHint, unchecked_return_type = "ProbeEdgeHint | null")]
+pub fn probe_edge_hint(input: Ts<ProbeEdgeInput>) -> Result<JsValue, JsError> {
+    or_null(probe_estimate::probe_edge_hint(&input.to_rust()?).as_ref())
+}
+
+/// The probe speed derived from the tracking speeds; see
+/// [`probe_estimate::default_probe_speed`].
+///
+/// # Errors
+///
+/// Throws when `speeds` is not a list of numbers or `context` is not a probe setup.
+#[wasm_bindgen(js_name = defaultProbeSpeed)]
+pub fn default_probe_speed(
+    speeds: Ts<NumberList>,
+    context: Ts<ProbeSpeedContext>,
+) -> Result<Ts<ProbeSpeedChoice>, JsError> {
+    Ok(Ts::from_rust(&probe_estimate::default_probe_speed(
+        &speeds.to_rust()?.0,
+        &context.to_rust()?,
+    ))?)
+}
+
+fn or_null<T: Tsify + Serialize>(value: Option<&T>) -> Result<JsValue, JsError> {
+    match value {
+        Some(v) => Ok(Ts::from_rust(v)?.into()),
+        None => Ok(JsValue::NULL),
+    }
 }
 
 fn text_or_null<S: AsRef<str>>(text: Option<S>) -> JsValue {

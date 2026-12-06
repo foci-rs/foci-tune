@@ -22,8 +22,10 @@ import {
   maxLadderRepeats,
   maxLadderRuns,
   maxLadderValues,
+  maxTrackingSpeeds,
   patternMarginMm,
   pidGainMaxRaw,
+  probeMinEdges,
 } from "./wasm";
 import type { BedLimits, LadderEntry } from "./wasm";
 
@@ -34,8 +36,8 @@ export type OuterGains = RunRequestBody["gains"];
 
 export const PID_GAIN_MAX_RAW = pidGainMaxRaw();
 export const PATTERN_MARGIN_MM = patternMarginMm();
-/** Mirrors `MAX_SPEEDS` in the stimulus composer. */
-export const MAX_TRACKING_SPEEDS = 10;
+export const MAX_TRACKING_SPEEDS = maxTrackingSpeeds();
+export const PROBE_MIN_EDGES = probeMinEdges();
 const MAX_LADDER_VALUES = maxLadderValues();
 const MAX_LADDER_REPEATS = maxLadderRepeats();
 const MAX_LADDER_RUNS = maxLadderRuns();
@@ -379,224 +381,6 @@ export function assignColors(prev: Map<string, number>, checked: string[]): Map<
 }
 
 export type Limits = BedLimits;
-
-/** Mirrors `MIN_TOGGLE_SPACING_S` in the stimulus composer. */
-export const MIN_TOGGLE_SPACING_S = 0.1;
-const SEGMENT_MM = 5;
-const SPACING_TOLERANCE_S = 1e-9;
-
-function pathToStepperRatio(kinematics: string): number | null {
-  return kinematics === "corexy" ? Math.SQRT1_2 : kinematics === "cartesian" ? 1 : null;
-}
-
-/** Stepper travel of one stroke segment as the composer cuts it, in mm; null for other kinematics. */
-export function segmentTravelMm(p: Pattern, kinematics: string): number | null {
-  const ratio = pathToStepperRatio(kinematics);
-  if (ratio === null) return null;
-  const [dx, dy] = [p.end[0] - p.start[0], p.end[1] - p.start[1]];
-  const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / SEGMENT_MM));
-  return Math.hypot(dx, dy) / n / ratio;
-}
-
-/** Share of a stroke that must be cruise for a speed to be measured on it. */
-const MIN_CRUISE_SHARE = 0.5;
-
-export interface Cruise {
-  /** Distance travelled at the requested speed once the stroke has accelerated and before it brakes. */
-  cruiseMm: number;
-  /** `cruiseMm` as a share of the stroke. */
-  share: number;
-  /** Less than half of the stroke is cruise. */
-  short: boolean;
-}
-
-/**
- * The cruise a stroke leaves at a stepper speed and the toolhead acceleration. It is the stroke
- * length minus the distance to accelerate and brake, never below zero. Null for other kinematics, a
- * non-positive speed or acceleration, or an empty stroke.
- */
-export function cruiseAtSpeed(p: Pattern, kinematics: string, speedMmS: number, maxAccel: number): Cruise | null {
-  const ratio = pathToStepperRatio(kinematics);
-  const length = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
-  if (ratio === null || !(speedMmS > 0) || !(maxAccel > 0) || !(length > 0)) return null;
-  const pathSpeed = speedMmS * ratio;
-  const cruiseMm = Math.max(0, length - (pathSpeed * pathSpeed) / maxAccel);
-  const share = cruiseMm / length;
-  return { cruiseMm, share, short: share < MIN_CRUISE_SHARE };
-}
-
-/** Whether a run at these stepper speeds is sent above the toolhead's velocity limit, so the engine raises it. */
-export function needsVelocityRaise(speedsMmS: number[], kinematics: string, maxVelocity: number): boolean {
-  const ratio = pathToStepperRatio(kinematics);
-  if (ratio === null || !(maxVelocity > 0)) return false;
-  return speedsMmS.some((v) => Number.isFinite(v) && v * ratio > maxVelocity);
-}
-
-export interface ToggleSpacing {
-  spacingS: number;
-  /** The stepper speed the probe runs at. */
-  speedMmS: number;
-  minSegments: number;
-  /** The fewest segments at which the gain changes are far enough apart to give clean step responses. */
-  cleanSegments: number;
-  ok: boolean;
-}
-
-/** The probe's predicted time between gain toggles; null when the inputs leave it undefined. */
-export function probeToggleSpacing(
-  p: Pattern,
-  kinematics: string,
-  speedMmS: number,
-  segments: number,
-): ToggleSpacing | null {
-  const ratio = pathToStepperRatio(kinematics);
-  const travel = segmentTravelMm(p, kinematics);
-  if (ratio === null || travel === null || !(travel > 0) || !(speedMmS > 0) || !(segments >= 1)) {
-    return null;
-  }
-  const speed = speedMmS;
-  const spacingS = (travel * segments) / speed;
-  const needed = (MIN_TOGGLE_SPACING_S * speed) / travel - SPACING_TOLERANCE_S;
-  return {
-    spacingS,
-    speedMmS: speed,
-    minSegments: Math.max(1, Math.ceil(needed)),
-    cleanSegments: Math.max(
-      1,
-      Math.ceil((Math.max(PROBE_FULL_YIELD_SPACING_S, MIN_TOGGLE_SPACING_S) * speed) / travel - ESTIMATE_TOLERANCE),
-    ),
-    ok: spacingS + SPACING_TOLERANCE_S >= MIN_TOGGLE_SPACING_S,
-  };
-}
-
-/** Why the probe's edge detector would find no edges at this spacing; null when it is far enough. */
-export function toggleSpacingProblem(s: ToggleSpacing): string | null {
-  if (s.ok) return null;
-  return (
-    `At ${s.speedMmS.toFixed(0)} mm/s gain changes are ${(s.spacingS * 1000).toFixed(0)} ms apart; the fit needs ` +
-    `at least ${(MIN_TOGGLE_SPACING_S * 1000).toFixed(0)} ms and about ${(PROBE_FULL_YIELD_SPACING_S * 1000).toFixed(0)} ms ` +
-    `gives clean step responses: use ${s.cleanSegments} or more moves between gain changes`
-  );
-}
-
-/** Mirrors `MIN_PROBE_EDGES` in the run verifier. */
-export const PROBE_MIN_EDGES = 20;
-/** Edge count from which the ensemble damping estimate is steady enough to compare runs. */
-export const PROBE_STEADY_EDGES = 40;
-/** Mirrors `MAX_STROKES` in the stimulus composer. */
-const PROBE_MAX_STROKES = 50;
-// The gain toggles run when Klipper parses them, not in step with the motion, so they lose
-// their spacing below about 150 ms.
-/** Time of each pass in which no clean edge lands: the reversal and the toggle lag. */
-const PROBE_DEAD_S = 0.26;
-/** Toggle spacing at and below which no edge was recorded clean. */
-const PROBE_NO_YIELD_SPACING_S = 0.105;
-/** Toggle spacing from which every toggle away from the reversals gave a clean edge. */
-const PROBE_FULL_YIELD_SPACING_S = 0.15;
-const ESTIMATE_TOLERANCE = 1e-9;
-
-export interface ProbeEdgeInput {
-  pattern: Pattern;
-  kinematics: string;
-  /** Requested stepper speed. The run raises the velocity limit to reach it. */
-  speedMmS: number;
-  segmentsBetweenToggles: number;
-  strokes: number;
-}
-
-interface EdgeModel {
-  perStroke: number;
-  spacing: ToggleSpacing;
-  ratio: number;
-  yieldFraction: number;
-}
-
-function edgeModel(input: ProbeEdgeInput): EdgeModel | null {
-  const { pattern, kinematics, speedMmS, segmentsBetweenToggles } = input;
-  const ratio = pathToStepperRatio(kinematics);
-  const spacing = probeToggleSpacing(pattern, kinematics, speedMmS, segmentsBetweenToggles);
-  if (ratio === null || spacing === null) return null;
-  const lengthMm = Math.hypot(pattern.end[0] - pattern.start[0], pattern.end[1] - pattern.start[1]);
-  const passS = lengthMm / ratio / spacing.speedMmS;
-  const band = PROBE_FULL_YIELD_SPACING_S - PROBE_NO_YIELD_SPACING_S;
-  const yieldFraction = Math.min(1, Math.max(0, (spacing.spacingS - PROBE_NO_YIELD_SPACING_S) / band));
-  const perStroke = spacing.ok ? (Math.max(0, passS - PROBE_DEAD_S) / spacing.spacingS) * yieldFraction : 0;
-  return { perStroke, spacing, ratio, yieldFraction };
-}
-
-const floorEdges = (v: number) => Math.max(0, Math.floor(v + ESTIMATE_TOLERANCE));
-
-/** Conservative estimate of the probe edges a run will locate; null for other kinematics. */
-export function expectedProbeEdges(input: ProbeEdgeInput): number | null {
-  const m = edgeModel(input);
-  return m === null ? null : floorEdges(m.perStroke * Math.max(0, input.strokes));
-}
-
-export interface ProbeEdgeHint {
-  tone: "ok" | "caution" | "warning";
-  edges: number;
-  text: string;
-}
-
-function edgeSuggestion(m: EdgeModel, input: ProbeEdgeInput): string {
-  if (m.yieldFraction === 0) {
-    const travel = segmentTravelMm(input.pattern, input.kinematics) as number;
-    const segments = Math.ceil((PROBE_FULL_YIELD_SPACING_S * m.spacing.speedMmS) / travel - ESTIMATE_TOLERANCE);
-    const ms = (m.spacing.spacingS * 1000).toFixed(0);
-    return `Gain changes ${ms} ms apart rarely give clean step responses. Raise Moves between gain changes to ${segments} or more.`;
-  }
-  const passS = (PROBE_STEADY_EDGES * m.spacing.spacingS) / (input.strokes * m.yieldFraction) + PROBE_DEAD_S;
-  const lengthMm = Math.ceil((passS * m.spacing.speedMmS * m.ratio) / 10) * 10;
-  const lengthen = `lengthen the pattern to about ${lengthMm} mm`;
-  if (m.perStroke > 0) {
-    const strokes = Math.ceil(PROBE_STEADY_EDGES / m.perStroke - ESTIMATE_TOLERANCE);
-    if (strokes <= PROBE_MAX_STROKES) {
-      return `Use ${strokes} strokes (about ${floorEdges(m.perStroke * strokes)}), or ${lengthen}.`;
-    }
-  }
-  return `${lengthen[0].toUpperCase()}${lengthen.slice(1)}.`;
-}
-
-/** The fewest strokes whose expected edges reach the steady-estimate bar; null when none do. */
-export function suggestedProbeStrokes(input: Omit<ProbeEdgeInput, "strokes">): number | null {
-  const m = edgeModel({ ...input, strokes: 1 });
-  if (m === null || !m.spacing.ok || m.perStroke <= 0) return null;
-  const strokes = Math.ceil(PROBE_STEADY_EDGES / m.perStroke - ESTIMATE_TOLERANCE);
-  return strokes <= PROBE_MAX_STROKES ? strokes : null;
-}
-
-/** Null when there is no estimate to give. */
-export function probeEdgeHint(input: ProbeEdgeInput): ProbeEdgeHint | null {
-  const m = edgeModel(input);
-  if (m === null || !m.spacing.ok) return null;
-  const n = floorEdges(m.perStroke * Math.max(0, input.strokes));
-  if (n >= PROBE_STEADY_EDGES) {
-    return {
-      tone: "ok",
-      edges: n,
-      text:
-        `This setup should record about ${n} step responses. The test needs at least ${PROBE_MIN_EDGES}; ` +
-        `${PROBE_STEADY_EDGES} or more gives a steadier damping result.`,
-    };
-  }
-  const suggestion = edgeSuggestion(m, input);
-  if (n >= PROBE_MIN_EDGES) {
-    return {
-      tone: "caution",
-      edges: n,
-      text:
-        `This setup should record about ${n} step responses. That is enough to run, but ` +
-        `${PROBE_STEADY_EDGES} or more gives a steadier damping result. ${suggestion}`,
-    };
-  }
-  return {
-    tone: "warning",
-    edges: n,
-    text:
-      `This setup should record only about ${n} step responses, and the test needs ${PROBE_MIN_EDGES}. ` +
-      `Its result probably can't be compared with other runs. ${suggestion}`,
-  };
-}
 
 /** Which run of its session the current one is: finished runs before it plus one, out of all that will run. */
 export function runPosition(

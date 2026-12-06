@@ -27,7 +27,6 @@ import {
   stepSentence,
   axisTitle,
   formFromStep,
-  defaultProbeSpeed,
   expectedDurationSeconds,
   nextAxis,
   recommendedGain,
@@ -37,7 +36,6 @@ import {
   gatesBody,
   stepSummary,
 } from "./guided";
-import { expectedProbeEdges, PROBE_MIN_EDGES } from "./tune";
 
 const gains = { velocity_p: 1000, velocity_i: 50, position_p: 800, position_i: 0 };
 const filters = { velocity_hz: 500, torque_hz: 1000, position_hz: 500, flux_hz: 1000 };
@@ -384,83 +382,6 @@ describe("expectedDurationSeconds", () => {
   test("is null without any recorded run", () => {
     expect(expectedDurationSeconds([], 4)).toBeNull();
     expect(expectedDurationSeconds([tune("Done")], 4)).toBeNull();
-  });
-});
-
-describe("defaultProbeSpeed", () => {
-  const context = {
-    pattern: { start: [100.5, 104] as [number, number], end: [200.5, 204] as [number, number] },
-    kinematics: "corexy",
-    segmentsBetweenToggles: 6,
-    strokes: 20,
-    maxAccel: 0,
-  };
-  const edges = (speedMmS: number, over: Partial<typeof context> = {}) =>
-    expectedProbeEdges({ ...context, ...over, speedMmS });
-
-  test("picks the fastest speed that reaches the edge minimum", () => {
-    expect(edges(400)).toBeGreaterThanOrEqual(PROBE_MIN_EDGES);
-    expect(defaultProbeSpeed([195, 400, 100], context)).toEqual({ speed: 400, warning: null });
-  });
-
-  test("skips a faster speed that falls short of the minimum", () => {
-    const ctx = { ...context, strokes: 12 };
-    expect(expectedProbeEdges({ ...ctx, speedMmS: 400 })).toBeLessThan(PROBE_MIN_EDGES);
-    expect(expectedProbeEdges({ ...ctx, speedMmS: 195 })).toBeGreaterThanOrEqual(PROBE_MIN_EDGES);
-    expect(defaultProbeSpeed([400, 195], ctx).speed).toBe(195);
-    expect(defaultProbeSpeed([400, 195], ctx).warning).toBeNull();
-  });
-
-  test("falls back to the fastest valid speed with a warning when none reaches the minimum", () => {
-    const ctx = { ...context, strokes: 8 };
-    const result = defaultProbeSpeed([400], ctx);
-    expect(result.speed).toBe(400);
-    expect(result.warning).toMatch(/step responses/);
-    expect(result.warning).not.toMatch(/edges/i);
-  });
-
-  test("ignores speeds whose toggles are too close together", () => {
-    const ctx = { ...context, segmentsBetweenToggles: 3, strokes: 40 };
-    expect(defaultProbeSpeed([600, 195], ctx).speed).toBe(195);
-  });
-
-  test("warns and keeps the fastest speed when no speed has valid toggle spacing", () => {
-    const ctx = { ...context, segmentsBetweenToggles: 1 };
-    const result = defaultProbeSpeed([300, 600], ctx);
-    expect(result.speed).toBe(600);
-    expect(result.warning).toMatch(/Moves between gain changes/);
-    expect(result.warning).not.toMatch(/toggle/i);
-  });
-
-  test("judges a speed above max_velocity at the requested speed, as the probe runs it", () => {
-    const ctx = { ...context, strokes: 40 };
-    expect(expectedProbeEdges({ ...ctx, speedMmS: 600 })).toBeLessThan(PROBE_MIN_EDGES);
-    expect(expectedProbeEdges({ ...ctx, speedMmS: 300 * Math.SQRT2 })).toBeGreaterThanOrEqual(PROBE_MIN_EDGES);
-    expect(defaultProbeSpeed([600, 195], ctx).speed).toBe(195);
-  });
-
-  const longStroke = {
-    start: [10, 10] as [number, number],
-    end: [151, 151] as [number, number],
-  };
-  const slowAccel = { ...context, pattern: longStroke, segmentsBetweenToggles: 12, strokes: 40, maxAccel: 1000 };
-
-  test("skips a speed that cannot cruise", () => {
-    expect(expectedProbeEdges({ ...slowAccel, speedMmS: 600 })).toBeGreaterThanOrEqual(PROBE_MIN_EDGES);
-    expect(defaultProbeSpeed([300, 600], { ...slowAccel, maxAccel: 0 }).speed).toBe(600);
-    expect(defaultProbeSpeed([300, 600], slowAccel)).toEqual({ speed: 300, warning: null });
-  });
-
-  test("warns about cruise when every speed is short", () => {
-    expect(expectedProbeEdges({ ...slowAccel, speedMmS: 800 })).toBeGreaterThanOrEqual(PROBE_MIN_EDGES);
-    expect(defaultProbeSpeed([600, 800], { ...slowAccel, maxAccel: 0 })).toEqual({ speed: 800, warning: null });
-    const result = defaultProbeSpeed([600, 800], slowAccel);
-    expect(result.speed).toBe(800);
-    expect(result.warning).toMatch(/cruise/i);
-  });
-
-  test("warns when there is no speed to choose from", () => {
-    expect(defaultProbeSpeed([], context).warning).not.toBeNull();
   });
 });
 

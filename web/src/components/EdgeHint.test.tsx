@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { ProbeEdgeHint } from "@/tune";
+import type { ProbeEdgeHint } from "@/wasm";
 import { EdgeHintLine, ProbeNotes } from "./EdgeHint";
 
 const show = (hint: ProbeEdgeHint) => render(<EdgeHintLine hint={hint} />);

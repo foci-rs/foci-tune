@@ -187,9 +187,21 @@ fn within_budget(predicted_s: f64, parameter: &'static str) -> Result<(), Stimul
     }
 }
 
+/// The path speed per stepper speed of a stroke along the stepper's isolating direction:
+/// `1/sqrt(2)` on the corexy diagonal, 1 on a cartesian axis; `None` for other kinematics.
+pub fn path_to_stepper_ratio(kinematics: &str) -> Option<f64> {
+    match kinematics {
+        "corexy" => Some(std::f64::consts::FRAC_1_SQRT_2),
+        "cartesian" => Some(1.0),
+        _ => None,
+    }
+}
+
 /// Stepper travel of one stroke segment, in mm: the path length of a segment over the path to
 /// stepper speed ratio, so on the corexy diagonal a 5 mm per-axis segment is 10 mm.
-fn segment_travel_mm(pattern: &Pattern, length_mm: f64, ratio: f64) -> f64 {
+///
+/// `length_mm` is the stroke's path length and `ratio` the path to stepper speed ratio.
+pub fn segment_travel_mm(pattern: &Pattern, length_mm: f64, ratio: f64) -> f64 {
     let (dx, dy) = (
         pattern.end.0 - pattern.start.0,
         pattern.end.1 - pattern.start.1,
@@ -202,8 +214,20 @@ fn segments_per_stroke(reach_mm: f64) -> usize {
     (reach_mm / SEGMENT_MM).ceil().max(1.0) as usize
 }
 
-fn toggles_apart(travel_mm: f64, every: usize, speed: f64) -> Result<(), StimulusError> {
-    let spacing_s = travel_mm * every as f64 / speed;
+/// Time between two probe gain toggles, in seconds, for `every` segments of `travel_mm` stepper
+/// travel at `speed` mm/s.
+pub fn toggle_spacing_s(travel_mm: f64, every: f64, speed: f64) -> f64 {
+    travel_mm * every / speed
+}
+
+/// Checks that probe gain toggles every `every` segments of `travel_mm` stepper travel come at
+/// least [`MIN_TOGGLE_SPACING_S`] apart at `speed` mm/s.
+///
+/// # Errors
+/// [`StimulusError::TogglesTooClose`] with the spacing and the fewest segments that reach the
+/// minimum.
+pub fn toggles_apart(travel_mm: f64, every: f64, speed: f64) -> Result<(), StimulusError> {
+    let spacing_s = toggle_spacing_s(travel_mm, every, speed);
     if spacing_s + SPACING_TOLERANCE_S >= MIN_TOGGLE_SPACING_S {
         return Ok(());
     }
@@ -236,7 +260,9 @@ fn check_speed(speed: f64, ratio: f64, parameter: &'static str) -> Result<f64, S
 }
 
 /// The raise a script needs, from its highest path speed against the limit Klipper reported.
-fn velocity_raise_for(applied: &[f64], ratio: f64, max_velocity: f64) -> Option<VelocityRaise> {
+///
+/// `applied` are stepper speeds in mm/s and `ratio` the path to stepper speed ratio.
+pub fn velocity_raise_for(applied: &[f64], ratio: f64, max_velocity: f64) -> Option<VelocityRaise> {
     let top = applied.iter().copied().fold(0.0, f64::max) * ratio;
     (top > max_velocity).then_some(VelocityRaise {
         to_mm_s: top,
@@ -341,11 +367,8 @@ pub fn compose(
     limits: &BedLimits,
     max_velocity: f64,
 ) -> Result<Stimulus, StimulusError> {
-    let ratio = match kinematics {
-        "corexy" => std::f64::consts::FRAC_1_SQRT_2,
-        "cartesian" => 1.0,
-        other => return Err(PatternError::UnsupportedKinematics(other.to_owned()).into()),
-    };
+    let ratio = path_to_stepper_ratio(kinematics)
+        .ok_or_else(|| PatternError::UnsupportedKinematics(kinematics.to_owned()))?;
     validate_pattern(pattern, limits)?;
     positive(max_velocity, "max_velocity must be finite and positive")?;
     let mut applied = Vec::new();
@@ -413,7 +436,7 @@ pub fn compose(
             let speed = check_speed(*speed_mm_s, ratio, "speed_mm_s")?;
             toggles_apart(
                 segment_travel_mm(pattern, length, ratio),
-                *segments_between_toggles,
+                *segments_between_toggles as f64,
                 speed,
             )?;
             let predicted = SETTLE_S + strokes_s(*strokes, length, feed_mm_min(speed, ratio));

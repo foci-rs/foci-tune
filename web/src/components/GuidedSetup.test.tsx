@@ -41,7 +41,7 @@ const stepper = (name: string, axis: string): StepperView =>
 const printer = {
   steppers: [stepper("stepper_x", "x"), stepper("stepper_y", "y")],
   preconditions: [],
-  moonraker: { max_velocity: 500 },
+  moonraker: { max_velocity: 500, max_accel: 0 },
 } as unknown as PrinterView;
 
 beforeEach(() => {

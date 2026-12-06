@@ -53,8 +53,6 @@ import {
   patternMode,
   nextSession,
   parseNumberList,
-  probeEdgeHint,
-  probeToggleSpacing,
   isUnknownSession,
   pickRestoreSession,
   restoreStillApplies,
@@ -68,14 +66,21 @@ import {
   runTypeOfKind,
   savePattern,
   TERMINAL_STATES,
-  toggleSpacingProblem,
   type LadderInput,
   type PatternMode,
   type RunBody,
   type RunType,
   type Setup,
 } from "@/tune";
-import { bedLimits, fallbackPattern, patternIsolation, patternProblem } from "@/wasm";
+import {
+  bedLimits,
+  fallbackPattern,
+  patternIsolation,
+  patternProblem,
+  probeEdgeHint,
+  probeToggleSpacing,
+  toggleSpacingProblem,
+} from "@/wasm";
 import { defaultLadderValues, ladderFieldErrors } from "@/wasm";
 import { Route as rootRoute } from "./__root";
 

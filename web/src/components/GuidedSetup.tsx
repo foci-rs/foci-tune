@@ -15,25 +15,31 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/input-group";
 import { Switch } from "@/components/ui/switch";
 import { failureMessage } from "@/failure";
-import { defaultProbeSpeed, failureText, gatesBody, type GatesForm } from "@/guided";
+import { failureText, gatesBody, type GatesForm } from "@/guided";
 import {
   browserStorage,
-  cruiseAtSpeed,
   DEFAULT_PARAMETERS,
   loadPattern,
   MAX_TRACKING_SPEEDS,
-  needsVelocityRaise,
   parseNumberList,
   patternMode,
-  probeEdgeHint,
-  suggestedProbeStrokes,
-  probeToggleSpacing,
   savePattern,
-  toggleSpacingProblem,
   type PatternMode,
   type Setup,
 } from "@/tune";
-import { bedLimits, fallbackPattern, patternIsolation, patternProblem } from "@/wasm";
+import {
+  bedLimits,
+  cruiseAtSpeed,
+  defaultProbeSpeed,
+  fallbackPattern,
+  needsVelocityRaise,
+  patternIsolation,
+  patternProblem,
+  probeEdgeHint,
+  probeToggleSpacing,
+  suggestedProbeStrokes,
+  toggleSpacingProblem,
+} from "@/wasm";
 import { ProbeNotes } from "./EdgeHint";
 import { ParametersBlock } from "./ParametersBlock";
 import { Card, NumberField } from "./ui";
