@@ -174,7 +174,7 @@ const printer = {
     },
   ],
   preconditions: [],
-  moonraker: { max_velocity: 500 },
+  moonraker: { max_velocity: 500, max_accel: 0 },
   engine: { current: null, queue: [] },
 } as unknown as PrinterView;
 

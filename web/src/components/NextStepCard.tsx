@@ -5,8 +5,7 @@ import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { axisTitle, STEP_DIVISIONS, type PrepareForm, type PrepareState } from "@/guided";
-import { stepPercent } from "@/wasm";
-import type { LadderPreview } from "@/wasm";
+import { type LadderPreview, stepPercent } from "@/wasm";
 import { Card, NumberField } from "./ui";
 
 const STEPS = Array.from({ length: 19 }, (_, i) => i - 9);

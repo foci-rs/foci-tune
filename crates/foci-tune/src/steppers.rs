@@ -1,5 +1,7 @@
 //! Stepper table derived from Moonraker's `configfile.settings`.
 
+use foci_tune_rules::bed::AxisTravel;
+pub use foci_tune_rules::bed::BedLimits;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -60,9 +62,6 @@ pub struct Stepper {
     /// Why the channel cannot be used, when it cannot.
     pub unusable: Option<String>,
 }
-
-use foci_tune_rules::bed::AxisTravel;
-pub use foci_tune_rules::bed::BedLimits;
 
 /// Widest limits across the X and Y steppers; `None` when either axis is missing.
 pub fn bed_limits(steppers: &[Stepper]) -> Option<BedLimits> {

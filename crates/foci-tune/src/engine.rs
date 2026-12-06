@@ -23,6 +23,9 @@ use foci_tune_analysis::protocol::{ControlState, Frame, PROTOCOL_VERSION, decode
 use foci_tune_analysis::signals::{i_gain_param, p_gain_param};
 use foci_tune_analysis::units::Regime;
 use foci_tune_rules::gains::check_ladder_size;
+pub use foci_tune_rules::gains::{
+    LadderSizeError, MAX_LADDER_REPEATS, MAX_LADDER_RUNS, MAX_LADDER_VALUES,
+};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, broadcast, oneshot, watch};
@@ -169,10 +172,6 @@ pub enum Precondition {
     #[error("the stepper is locked until its starting gains are restored: {0}")]
     TuneLocked(String),
 }
-
-pub use foci_tune_rules::gains::{
-    LadderSizeError, MAX_LADDER_REPEATS, MAX_LADDER_RUNS, MAX_LADDER_VALUES,
-};
 
 /// Why a ladder was not queued; nothing is queued in any of these cases.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

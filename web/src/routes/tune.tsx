@@ -74,14 +74,15 @@ import {
 } from "@/tune";
 import {
   bedLimits,
+  defaultLadderValues,
   fallbackPattern,
+  ladderFieldErrors,
   patternIsolation,
   patternProblem,
   probeEdgeHint,
   probeToggleSpacing,
   toggleSpacingProblem,
 } from "@/wasm";
-import { defaultLadderValues, ladderFieldErrors } from "@/wasm";
 import { Route as rootRoute } from "./__root";
 
 export const Route = createRoute({

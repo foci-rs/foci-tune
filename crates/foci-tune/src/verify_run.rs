@@ -9,8 +9,7 @@ use foci_tune_analysis::units::POSITION_UNITS_PER_REV;
 
 use crate::model::{Verification, VerificationCheck};
 use crate::run_analysis::StimulusWindow;
-pub use crate::stimulus::MIN_PROBE_EDGES;
-use crate::stimulus::MIN_TOGGLE_SPACING_S;
+use crate::stimulus::{MIN_PROBE_EDGES, MIN_TOGGLE_SPACING_S};
 
 /// `applied_request` of a velocity feedforward write, the only write a stimulus makes.
 pub const FEEDFORWARD_REQUEST: u8 = 7;

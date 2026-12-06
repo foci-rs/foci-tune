@@ -62,6 +62,7 @@ import {
   type PrepareForm,
   type PrepareState,
 } from "@/guided";
+import { stepRuns } from "@/wasm";
 import { GuidedCurve } from "./GuidedCurve";
 import { GuidedSetup } from "./GuidedSetup";
 import { ChooseGain } from "./ChooseGain";
@@ -74,7 +75,6 @@ import { SweepResultsTable } from "./SweepResultsTable";
 import { TuneRunCard } from "./TuneRunCard";
 import { ActionBar } from "./WorkbenchCards";
 import { Button, Card } from "./ui";
-import { stepRuns } from "@/wasm";
 
 const isOver = (s: TuneSummary) => s.state === "Done" || s.state === "Abandoned";
 
