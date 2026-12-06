@@ -18,9 +18,11 @@ import type {
 import {
   expectedDurationSeconds as meanRunSeconds,
   extensionRung,
+  gainRuns,
   type LadderPreview,
   previewLadder,
   seedVelocityIRaw,
+  stepRuns,
 } from "./wasm";
 
 export type RecommendationKind = "measured" | "interpolated";
@@ -229,7 +231,7 @@ export function rungView(tune: Tune, step: number): RungView[] {
       text = notAssessedText(index, pause, halt);
     } else if (repeatsDone >= s.repeats) text = "Measured, waiting for the verdict";
     else if (rung.started_unix_ms !== null && rung.ended_unix_ms === null) {
-      text = `Running: ${rung.run_ids.length} of ${s.repeats * (tune.setup.speeds_mm_s.length + 2)} runs`;
+      text = `Running: ${rung.run_ids.length} of ${gainRuns(s.repeats, tune.setup.speeds_mm_s.length)} runs`;
     } else if (repeatsDone > 0) text = `${repeatsDone} of ${s.repeats} repeats`;
     else text = "Pending";
 
@@ -381,13 +383,16 @@ export interface Announcement {
   runCount: number;
 }
 
+/** The service's run count for a stored step that predates the stored count. */
+function plannedStepRuns(tune: Tune, step: TuneStep): number {
+  const raws = step.rungs.map((r) => r.raw);
+  return stepRuns(step.axis, step.seed_raw, raws, step.repeats, tune.setup.speeds_mm_s.length);
+}
+
 /** What the announced step will do, read from the stored step so it survives a reload. */
 export function announcementOf(tune: Tune): Announcement | null {
   const step = tune.steps[tune.steps.length - 1];
   if (step === undefined || step.rungs.length === 0) return null;
-  const perRepeat = tune.setup.speeds_mm_s.length + 2;
-  const seedInLadder = step.rungs.some((r) => r.raw === step.seed_raw);
-  const computed = step.rungs.length * step.repeats * perRepeat + (seedInLadder ? perRepeat : 0);
   return {
     stepper: tune.setup.stepper,
     axis: step.axis,
@@ -395,7 +400,7 @@ export function announcementOf(tune: Tune): Announcement | null {
     lastGain: step.rungs[step.rungs.length - 1].shown,
     rungs: step.rungs.length,
     repeats: step.repeats,
-    runCount: step.run_count ?? computed,
+    runCount: step.run_count ?? plannedStepRuns(tune, step),
   };
 }
 
@@ -596,14 +601,11 @@ export function formFromStep(step: TuneStep, live: number | null): PrepareForm {
 
 export function sweepProgress(tune: Tune, index: number): { done: number; total: number } {
   const step = tune.steps[index];
-  const perRepeat = tune.setup.speeds_mm_s.length + 2;
   const done = [...step.rungs, ...(step.drift_rung === null ? [] : [step.drift_rung])].reduce(
     (sum, rung) => sum + rung.run_times.length,
     0,
   );
-  const seedInLadder = step.rungs.some((r) => r.raw === step.seed_raw);
-  const total = step.run_count ?? step.rungs.length * step.repeats * perRepeat + (seedInLadder ? perRepeat : 0);
-  return { done, total };
+  return { done, total: step.run_count ?? plannedStepRuns(tune, step) };
 }
 
 export function standstillCheckNote(tune: Tune, step: number): string | null {
@@ -668,7 +670,7 @@ export function extensionOffer(tune: Tune, index: number): ExtensionOffer | null
   if ("problem" in rung) return null;
   const below = extend === "Below";
   const gain = String(rung.raw);
-  const runs = step.repeats * (tune.setup.speeds_mm_s.length + 2);
+  const runs = gainRuns(step.repeats, tune.setup.speeds_mm_s.length);
   return {
     direction: below ? "below" : "above",
     gain,

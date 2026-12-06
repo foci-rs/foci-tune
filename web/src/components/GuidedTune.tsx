@@ -74,7 +74,7 @@ import { SweepResultsTable } from "./SweepResultsTable";
 import { TuneRunCard } from "./TuneRunCard";
 import { ActionBar } from "./WorkbenchCards";
 import { Button, Card } from "./ui";
-import { plannedRuns } from "@/wasm";
+import { stepRuns } from "@/wasm";
 
 const isOver = (s: TuneSummary) => s.state === "Done" || s.state === "Abandoned";
 
@@ -251,7 +251,15 @@ function TuneView({
   const prepared = preparing && next !== null ? prepareState(next, prepare, liveControl) : null;
   const prepareBlocked = prepared?.problem ?? null;
   const plannedCount =
-    prepared?.preview == null ? null : plannedRuns(prepared.preview, prepare.repeats, detail.setup.speeds_mm_s.length);
+    prepared?.preview == null || next === null
+      ? null
+      : stepRuns(
+          next,
+          prepared.preview.seedRaw,
+          prepared.preview.gains.map((g) => g.raw),
+          prepare.repeats,
+          detail.setup.speeds_mm_s.length,
+        );
   const runs = plannedCount ?? undefined;
   const setupEditable = actions.prepare && detail.steps.length === 0;
   const announcedStep = starting && last !== null ? detail.steps[last] : null;

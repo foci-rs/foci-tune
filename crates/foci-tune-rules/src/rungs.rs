@@ -79,6 +79,14 @@ pub fn seed_from(axis: LadderAxis, shown: f64) -> Result<i32, SeedRefused> {
     }
 }
 
+/// The written gain of the rung at `k = 0`, the seed's own gain; none when it cannot be written.
+pub fn seed_rung_raw(axis: LadderAxis, seed_raw: i32) -> Option<i32> {
+    rung_values(axis, seed_raw, 0, 0)
+        .values
+        .first()
+        .map(|v| v.raw)
+}
+
 /// Third-octave rung values `seed * 2^(k/3)` for `k` in `lower_k..=upper_k`.
 ///
 /// `seed_raw` must come from [`seed_from`]. A zero velocity I seed stands in as

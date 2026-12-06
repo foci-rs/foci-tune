@@ -12,12 +12,13 @@ use foci_tune_analysis::ladder::{LadderAxis, LadderValue, RungOutcome, to_raw};
 use foci_tune_analysis::recommend::{Extension, Recommendation, Recommended, recommend};
 use foci_tune_analysis::rungs::{
     DEFAULT_OCTAVE_DIVISIONS, ExtensionRung, RungNote, Rungs, SeedRefused, extension_rung,
-    rung_values, rung_values_in, seed_from,
+    rung_values_in, seed_from, seed_rung_raw,
 };
 use foci_tune_analysis::verdict::{
     DriftVerdict, Gates, Halt, LadderAssessment, Pause, RepeatResult, Waivers, assess_ladder_at,
     drift_verdict,
 };
+use foci_tune_rules::gains::step_runs;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast, watch};
@@ -605,14 +606,9 @@ fn rung_record(shown: f64, raw: i32) -> RungRecord {
     }
 }
 
-fn runs_per_repeat(setup: &TuneSetup) -> usize {
-    setup.speeds_mm_s.len() + 2
-}
-
 /// Index of the rung at `k = 0`, if the ladder holds it.
 fn seed_index(step: &TuneStep) -> Option<usize> {
-    let seed = rung_values(step.axis, step.seed_raw, 0, 0);
-    let raw = seed.values.first()?.raw;
+    let raw = seed_rung_raw(step.axis, step.seed_raw)?;
     step.rungs.iter().position(|r| r.raw == raw)
 }
 
@@ -1011,9 +1007,14 @@ impl<M: MoonrakerApi + 'static> TuneScheduler<M> {
             standstill_gate_off: None,
             damping_waived_all: None,
         };
-        let per_repeat = runs_per_repeat(&record.setup);
-        let ladder_runs = step.rungs.len() * request.repeats as usize * per_repeat;
-        let run_count = ladder_runs + seed_index(&step).map_or(0, |_| per_repeat);
+        let raws: Vec<i32> = step.rungs.iter().map(|r| r.raw).collect();
+        let run_count = step_runs(
+            step.axis,
+            step.seed_raw,
+            &raws,
+            request.repeats as usize,
+            record.setup.speeds_mm_s.len(),
+        );
         step.run_count = Some(run_count);
         let announcement = format!(
             "{stepper}: {} ladder of {} rungs from {} to {}, {} repeats each, {run_count} runs. \

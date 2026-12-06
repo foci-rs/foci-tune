@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ladder::{LadderAxis, PID_GAIN_MAX_RAW, default_values, median, to_raw};
-use crate::ladder_preview::LadderPreview;
+use crate::rungs::seed_rung_raw;
 
 const P_GAIN_DIVISOR: f64 = 256.0;
 
@@ -197,13 +197,28 @@ pub fn ladder_medians(entries: &[LadderEntry], repeats: usize) -> Vec<LadderMedi
         .collect()
 }
 
-/// How many runs the step makes, as the service counts them: every gain is run for each repeat
-/// as a recording at each test speed, a probe and a standstill, plus one more such set when the
-/// seed's own gain is in the ladder, for the drift check.
-pub fn planned_runs(preview: &LadderPreview, repeats: usize, speed_count: usize) -> usize {
-    let per_repeat = speed_count + 2;
-    let seed_in_ladder = preview.gains.iter().any(|g| g.raw == preview.seed_raw);
-    preview.gains.len() * repeats * per_repeat + if seed_in_ladder { per_repeat } else { 0 }
+/// Runs one gain makes over `repeats`: each repeat is a recording at each of the `speed_count`
+/// test speeds, a probe and a standstill.
+pub fn gain_runs(repeats: usize, speed_count: usize) -> usize {
+    repeats * (speed_count + 2)
+}
+
+/// How many runs a ladder step makes, as the service counts them: [`gain_runs`] for every rung,
+/// plus one repeat's set when the seed's own gain is among `rung_raws`, for the drift check.
+pub fn step_runs(
+    axis: LadderAxis,
+    seed_raw: i32,
+    rung_raws: &[i32],
+    repeats: usize,
+    speed_count: usize,
+) -> usize {
+    let seed_in_ladder = seed_rung_raw(axis, seed_raw).is_some_and(|raw| rung_raws.contains(&raw));
+    rung_raws.len() * gain_runs(repeats, speed_count)
+        + if seed_in_ladder {
+            gain_runs(1, speed_count)
+        } else {
+            0
+        }
 }
 
 /// How much one step changes the gain, in percent, when an octave is split into `divisions`.
@@ -456,23 +471,50 @@ mod tests {
         assert!(!medians[0].unassessable);
     }
 
-    fn preview(lower: i32, upper: i32) -> LadderPreview {
-        preview_ladder(LadderAxis::VelocityP, 841.0, lower, upper, 3).expect("a valid seed")
+    fn raws(lower: i32, upper: i32) -> Vec<i32> {
+        preview_ladder(LadderAxis::VelocityP, 841.0, lower, upper, 3)
+            .expect("a valid seed")
+            .gains
+            .iter()
+            .map(|g| g.raw)
+            .collect()
     }
 
     #[test]
-    fn planned_runs_are_gains_times_repeats_times_a_recording_per_speed_plus_two() {
-        assert_eq!(planned_runs(&preview(1, 3), 3, 3), 3 * 3 * 5);
+    fn one_gain_runs_a_recording_per_speed_a_probe_and_a_standstill_per_repeat() {
+        assert_eq!(gain_runs(3, 3), 3 * 5);
     }
 
     #[test]
-    fn planned_runs_add_a_set_when_the_seed_is_in_the_ladder_for_the_drift_check() {
-        assert_eq!(planned_runs(&preview(-3, 3), 3, 3), 7 * 3 * 5 + 5);
+    fn step_runs_are_gains_times_repeats_times_a_recording_per_speed_plus_two() {
+        assert_eq!(
+            step_runs(LadderAxis::VelocityP, 841, &raws(1, 3), 3, 3),
+            3 * 3 * 5
+        );
     }
 
     #[test]
-    fn planned_runs_match_the_service_count_for_the_default_ladder() {
-        assert_eq!(planned_runs(&preview(-3, 3), 3, 3), 110);
+    fn step_runs_add_a_set_when_the_seed_is_in_the_ladder_for_the_drift_check() {
+        assert_eq!(
+            step_runs(LadderAxis::VelocityP, 841, &raws(-3, 3), 3, 3),
+            7 * 3 * 5 + 5
+        );
+    }
+
+    #[test]
+    fn step_runs_match_the_service_count_for_the_default_ladder() {
+        assert_eq!(
+            step_runs(LadderAxis::VelocityP, 841, &raws(-3, 3), 3, 3),
+            110
+        );
+    }
+
+    #[test]
+    fn a_zero_velocity_i_seed_counts_the_stand_in_seed_as_in_the_ladder() {
+        assert_eq!(
+            step_runs(LadderAxis::VelocityI, 0, &[400, 504], 2, 2),
+            2 * 2 * 4 + 4
+        );
     }
 
     #[test]

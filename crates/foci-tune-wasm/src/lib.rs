@@ -211,19 +211,29 @@ pub struct LadderEntries(Vec<LadderEntry>);
 #[tsify(missing_as_null)]
 pub struct LadderMedians(Vec<LadderMedian>);
 
-/// How many runs a ladder step makes; see [`gains::planned_runs`].
+/// Runs one gain makes over `repeats`; see [`gains::gain_runs`].
+#[wasm_bindgen(js_name = gainRuns)]
+pub fn gain_runs(repeats: usize, speed_count: usize) -> usize {
+    gains::gain_runs(repeats, speed_count)
+}
+
+/// How many runs a ladder step makes, as the service counts them; see [`gains::step_runs`].
 ///
 /// # Errors
 ///
-/// Throws when `preview` is not a ladder preview.
-#[wasm_bindgen(js_name = plannedRuns)]
-pub fn planned_runs(
-    preview: Ts<LadderPreview>,
+/// Throws when `axis` is not a ladder axis or `rung_raws` is not a list of numbers.
+#[wasm_bindgen(js_name = stepRuns)]
+pub fn step_runs(
+    axis: Ts<LadderAxis>,
+    seed_raw: i32,
+    rung_raws: Ts<RawList>,
     repeats: usize,
     speed_count: usize,
 ) -> Result<usize, JsError> {
-    Ok(gains::planned_runs(
-        &preview.to_rust()?,
+    Ok(gains::step_runs(
+        axis.to_rust()?,
+        seed_raw,
+        &rung_raws.to_rust()?.0,
         repeats,
         speed_count,
     ))
