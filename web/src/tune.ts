@@ -22,9 +22,10 @@ import {
   maxLadderRepeats,
   maxLadderRuns,
   maxLadderValues,
+  patternMarginMm,
   pidGainMaxRaw,
 } from "./wasm";
-import type { LadderEntry } from "./wasm";
+import type { BedLimits, LadderEntry } from "./wasm";
 
 export type RunType = RunSetup["type"];
 export type Setup = { stepper: string; pattern: Pattern } & RunSetup;
@@ -32,20 +33,13 @@ export type RunBody = RunRequestBody;
 export type OuterGains = RunRequestBody["gains"];
 
 export const PID_GAIN_MAX_RAW = pidGainMaxRaw();
-export const PATTERN_MARGIN_MM = 10;
+export const PATTERN_MARGIN_MM = patternMarginMm();
 /** Mirrors `MAX_SPEEDS` in the stimulus composer. */
 export const MAX_TRACKING_SPEEDS = 10;
 const MAX_LADDER_VALUES = maxLadderValues();
 const MAX_LADDER_REPEATS = maxLadderRepeats();
 const MAX_LADDER_RUNS = maxLadderRuns();
 const POSITION_UNITS_PER_REV = 65536;
-
-/** A stroke along X through the bed centre, up to 100 mm and shortened to stay inside the margins. */
-export function fallbackPattern(limits: Limits): Pattern {
-  const cx = (limits.x[0] + limits.x[1]) / 2;
-  const cy = (limits.y[0] + limits.y[1]) / 2;
-  return { start: clampPoint([cx - 50, cy], limits), end: clampPoint([cx + 50, cy], limits) };
-}
 
 export const DEFAULT_PARAMETERS: { [K in RunType]: Extract<RunSetup, { type: K }>["parameters"] } = {
   tracking: { speeds_mm_s: [100, 200, 400], strokes: 8 },
@@ -384,61 +378,7 @@ export function assignColors(prev: Map<string, number>, checked: string[]): Map<
   return next;
 }
 
-export interface Limits {
-  x: [number, number];
-  y: [number, number];
-}
-
-/** Widest X and Y limits over the steppers, as the service derives the bed. */
-export function bedLimits(steppers: StepperView[]): Limits | null {
-  const span = (axis: string): [number, number] | null =>
-    steppers
-      .filter((s) => s.axis === axis)
-      .reduce<[number, number] | null>(
-        (acc, s) =>
-          acc === null
-            ? [s.position_min, s.position_max]
-            : [Math.min(acc[0], s.position_min), Math.max(acc[1], s.position_max)],
-        null,
-      );
-  const x = span("x");
-  const y = span("y");
-  return x === null || y === null ? null : { x, y };
-}
-
-export function clampPoint(p: [number, number], limits: Limits): [number, number] {
-  const clamp = (v: number, [lo, hi]: [number, number]) =>
-    Math.min(hi - PATTERN_MARGIN_MM, Math.max(lo + PATTERN_MARGIN_MM, v));
-  return [clamp(p[0], limits.x), clamp(p[1], limits.y)];
-}
-
-/** Why the service would refuse the pattern, naming the broken limit; null when it is valid. */
-export function patternProblem(p: Pattern, limits: Limits): string | null {
-  const checks: [string, number, [number, number]][] = [
-    ["start X", p.start[0], limits.x],
-    ["start Y", p.start[1], limits.y],
-    ["end X", p.end[0], limits.x],
-    ["end Y", p.end[1], limits.y],
-  ];
-  for (const [name, v, [lo, hi]] of checks) {
-    const min = lo + PATTERN_MARGIN_MM;
-    const max = hi - PATTERN_MARGIN_MM;
-    if (!Number.isFinite(v) || v < min || v > max) {
-      return `${name} ${v} is outside ${min}..${max} mm (bed limits minus the ${PATTERN_MARGIN_MM} mm margin)`;
-    }
-  }
-  if (Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]) < 1) {
-    return "the pattern is shorter than 1 mm";
-  }
-  return null;
-}
-
-export function patternInside(p: Pattern, limits: Limits): boolean {
-  return [p.start, p.end].every((pt) => {
-    const c = clampPoint(pt, limits);
-    return c[0] === pt[0] && c[1] === pt[1];
-  });
-}
+export type Limits = BedLimits;
 
 /** Mirrors `MIN_TOGGLE_SPACING_S` in the stimulus composer. */
 export const MIN_TOGGLE_SPACING_S = 0.1;
@@ -801,95 +741,6 @@ export function sweepRejectionNotes(input: {
     lines.push(`The sweep stopped after ${first}, so ${valueList(input.skippedValues, input.unit)} did not run.`);
   }
   return lines;
-}
-
-const PATH_ROUNDING_TOLERANCE_MM = 1;
-
-export interface Isolation {
-  ok: boolean;
-  /** What is wrong, in plain words; empty when the path is fine. */
-  message: string;
-  /** The path turned about its middle onto the direction that moves only the tested motor. */
-  snapped: Pattern;
-  snapLabel: string;
-}
-
-/**
- * Whether a stroke pattern moves only the tested stepper, the way the engine's "other motor
- * moved" check needs: on a corexy the stepper's own diagonal, on a cartesian its own axis, to
- * within a millimetre. Other kinematics and steppers are not checked.
- */
-export function patternIsolation(input: {
-  pattern: Pattern;
-  stepper: { name: string; kinematics: string };
-  others: string[];
-  limits: Limits | null;
-}): Isolation {
-  const { pattern, stepper, others, limits } = input;
-  const unchecked: Isolation = { ok: true, message: "", snapped: pattern, snapLabel: "" };
-  const axis = stepper.name === "stepper_x" ? "x" : stepper.name === "stepper_y" ? "y" : null;
-  const corexy = stepper.kinematics === "corexy";
-  if (axis === null || (!corexy && stepper.kinematics !== "cartesian")) return unchecked;
-  const dx = pattern.end[0] - pattern.start[0];
-  const dy = pattern.end[1] - pattern.start[1];
-  const [, other] = corexy
-    ? axis === "x"
-      ? [Math.abs(dx + dy), Math.abs(dx - dy)]
-      : [Math.abs(dx - dy), Math.abs(dx + dy)]
-    : axis === "x"
-      ? [Math.abs(dx), Math.abs(dy)]
-      : [Math.abs(dy), Math.abs(dx)];
-  if (other <= PATH_ROUNDING_TOLERANCE_MM) return unchecked;
-
-  const sign = (v: number) => (v < 0 ? -1 : 1);
-  const length = Math.hypot(dx, dy);
-  const dir: [number, number] = corexy
-    ? [sign(axis === "x" ? dx + dy : dx - dy), 0]
-    : axis === "x"
-      ? [sign(dx), 0]
-      : [0, sign(dy)];
-  if (corexy) dir[1] = axis === "x" ? dir[0] : -dir[0];
-  const centre: [number, number] = [
-    Math.round((pattern.start[0] + pattern.end[0]) / 2),
-    Math.round((pattern.start[1] + pattern.end[1]) / 2),
-  ];
-  const span = (c: number, half: number, step: number): [number, number] => [c - half * step, c + half * step];
-  const place = (half: number): Pattern | null => {
-    let [cx, cy] = centre;
-    if (limits !== null) {
-      const shift = (c: number, step: number, [lo, hi]: [number, number]): number | null => {
-        const min = lo + PATTERN_MARGIN_MM - Math.min(...span(c, half, step));
-        const max = hi - PATTERN_MARGIN_MM - Math.max(...span(c, half, step));
-        return min > max ? null : Math.min(Math.max(0, min), max);
-      };
-      const sx = shift(cx, dir[0], limits.x);
-      const sy = shift(cy, dir[1], limits.y);
-      if (sx === null || sy === null) return null;
-      cx += sx;
-      cy += sy;
-    }
-    return {
-      start: [cx - dir[0] * half, cy - dir[1] * half],
-      end: [cx + dir[0] * half, cy + dir[1] * half],
-    };
-  };
-  const reach = corexy ? Math.SQRT2 : 1;
-  let half = Math.max(1, Math.round(length / (2 * reach)));
-  let snapped = place(half);
-  while (snapped === null && half > 1) {
-    half -= 1;
-    snapped = place(half);
-  }
-  snapped ??= { start: pattern.start, end: pattern.end };
-  const who = others.length === 1 ? others[0] : "The other motor";
-  const where = corexy ? `the diagonal that moves only ${stepper.name}` : `the ${axis.toUpperCase()} axis`;
-  const prefix = corexy ? "on" : "along";
-  return {
-    ok: false,
-    message: `This path is not ${prefix} ${where}. ${who} would move ${other.toFixed(1)} mm, and the run would be rejected.`,
-    snapped,
-    snapLabel: "Fix the path",
-  };
 }
 
 const AXIS_UNIT: Record<string, string> = { velocity_i_corner_hz: "Hz" };

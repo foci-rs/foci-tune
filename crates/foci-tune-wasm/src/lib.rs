@@ -1,10 +1,12 @@
 //! The foci-tune rules as WebAssembly functions for the web UI.
 
+use foci_tune_rules::bed::{self, AxisTravel, BedLimits};
 use foci_tune_rules::gains::{
     self, LadderEntry, LadderFieldErrors, LadderFieldInput, LadderMedian, OuterGains,
 };
 use foci_tune_rules::ladder::{LadderAxis, PID_GAIN_MAX_RAW};
 use foci_tune_rules::ladder_preview::{self, LadderPreview};
+use foci_tune_rules::pattern::{self, Isolation, IsolationInput, Pattern};
 use foci_tune_rules::rungs::{DEFAULT_OCTAVE_DIVISIONS, SEED_VELOCITY_I_RAW};
 use serde::{Deserialize, Serialize};
 use tsify::{Ts, Tsify};
@@ -182,6 +184,95 @@ pub fn manual_problem(value: f64) -> JsValue {
 #[wasm_bindgen(js_name = pGain)]
 pub fn p_gain(raw: f64) -> String {
     gains::p_gain(raw)
+}
+
+/// Distance every pattern point keeps from the axis limits, in mm.
+#[wasm_bindgen(js_name = patternMarginMm)]
+pub fn pattern_margin_mm() -> f64 {
+    pattern::MARGIN_MM
+}
+
+/// A point `[x, y]` in mm.
+#[derive(Serialize, Deserialize, Tsify)]
+#[serde(transparent)]
+pub struct Point((f64, f64));
+
+/// Steppers' travel, as the bed is derived from it.
+#[derive(Deserialize, Tsify)]
+#[serde(transparent)]
+pub struct AxisTravels(Vec<AxisTravel>);
+
+/// Widest X and Y limits over the steppers, or null when an axis has none; see
+/// [`bed::bed_limits`].
+///
+/// # Errors
+///
+/// Throws when `steppers` are not stepper travels.
+#[wasm_bindgen(js_name = bedLimits, unchecked_return_type = "BedLimits | null")]
+pub fn bed_limits(steppers: Ts<AxisTravels>) -> Result<JsValue, JsError> {
+    match bed::bed_limits(steppers.to_rust()?.0) {
+        Some(limits) => Ok(Ts::from_rust(&limits)?.into()),
+        None => Ok(JsValue::NULL),
+    }
+}
+
+/// A point clamped to the limits minus the margin; see [`pattern::clamp_point`].
+///
+/// # Errors
+///
+/// Throws when `point` is not a point or `limits` are not bed limits.
+#[wasm_bindgen(js_name = clampPoint)]
+pub fn clamp_point(point: Ts<Point>, limits: Ts<BedLimits>) -> Result<Ts<Point>, JsError> {
+    let clamped = pattern::clamp_point(point.to_rust()?.0, &limits.to_rust()?);
+    Ok(Ts::from_rust(&Point(clamped))?)
+}
+
+/// Why the service would refuse the pattern, else null; see [`pattern::pattern_problem`].
+///
+/// # Errors
+///
+/// Throws when `p` is not a pattern or `limits` are not bed limits.
+#[wasm_bindgen(js_name = patternProblem, unchecked_return_type = "string | null")]
+pub fn pattern_problem(p: Ts<Pattern>, limits: Ts<BedLimits>) -> Result<JsValue, JsError> {
+    Ok(text_or_null(pattern::pattern_problem(
+        &p.to_rust()?,
+        &limits.to_rust()?,
+    )))
+}
+
+/// Whether both points lie inside the limits minus the margin; see [`pattern::pattern_inside`].
+///
+/// # Errors
+///
+/// Throws when `p` is not a pattern or `limits` are not bed limits.
+#[wasm_bindgen(js_name = patternInside)]
+pub fn pattern_inside(p: Ts<Pattern>, limits: Ts<BedLimits>) -> Result<bool, JsError> {
+    Ok(pattern::pattern_inside(&p.to_rust()?, &limits.to_rust()?))
+}
+
+/// A stroke along X through the bed centre, shortened to fit; see [`pattern::fallback_pattern`].
+///
+/// # Errors
+///
+/// Throws when `limits` are not bed limits.
+#[wasm_bindgen(js_name = fallbackPattern)]
+pub fn fallback_pattern(limits: Ts<BedLimits>) -> Result<Ts<Pattern>, JsError> {
+    Ok(Ts::from_rust(&pattern::fallback_pattern(
+        &limits.to_rust()?,
+    ))?)
+}
+
+/// Whether a pattern moves only the tested stepper, and the fix if not; see
+/// [`pattern::pattern_isolation`].
+///
+/// # Errors
+///
+/// Throws when `input` is not an isolation input.
+#[wasm_bindgen(js_name = patternIsolation)]
+pub fn pattern_isolation(input: Ts<IsolationInput>) -> Result<Ts<Isolation>, JsError> {
+    Ok(Ts::from_rust(&pattern::pattern_isolation(
+        &input.to_rust()?,
+    ))?)
 }
 
 fn text_or_null<S: AsRef<str>>(text: Option<S>) -> JsValue {

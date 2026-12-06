@@ -17,18 +17,14 @@ import { Switch } from "@/components/ui/switch";
 import { failureMessage } from "@/failure";
 import { defaultProbeSpeed, failureText, gatesBody, type GatesForm } from "@/guided";
 import {
-  bedLimits,
   browserStorage,
   cruiseAtSpeed,
   DEFAULT_PARAMETERS,
-  fallbackPattern,
   loadPattern,
   MAX_TRACKING_SPEEDS,
   needsVelocityRaise,
   parseNumberList,
-  patternIsolation,
   patternMode,
-  patternProblem,
   probeEdgeHint,
   suggestedProbeStrokes,
   probeToggleSpacing,
@@ -37,6 +33,7 @@ import {
   type PatternMode,
   type Setup,
 } from "@/tune";
+import { bedLimits, fallbackPattern, patternIsolation, patternProblem } from "@/wasm";
 import { ProbeNotes } from "./EdgeHint";
 import { ParametersBlock } from "./ParametersBlock";
 import { Card, NumberField } from "./ui";

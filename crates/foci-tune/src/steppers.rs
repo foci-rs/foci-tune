@@ -61,21 +61,16 @@ pub struct Stepper {
     pub unusable: Option<String>,
 }
 
+use foci_tune_rules::bed::AxisTravel;
 pub use foci_tune_rules::bed::BedLimits;
 
 /// Widest limits across the X and Y steppers; `None` when either axis is missing.
 pub fn bed_limits(steppers: &[Stepper]) -> Option<BedLimits> {
-    let span = |axis: char| {
-        steppers
-            .iter()
-            .filter(|s| s.axis == axis)
-            .map(|s| (s.position_min, s.position_max))
-            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-    };
-    Some(BedLimits {
-        x: span('x')?,
-        y: span('y')?,
-    })
+    foci_tune_rules::bed::bed_limits(steppers.iter().map(|s| AxisTravel {
+        axis: s.axis,
+        position_min: s.position_min,
+        position_max: s.position_max,
+    }))
 }
 
 /// Extract the USB serial from a `/dev/serial/by-id/...` path.

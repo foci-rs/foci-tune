@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { Pattern } from "@/api";
-import { clampPoint, PATTERN_MARGIN_MM, type Limits } from "@/tune";
+import { PATTERN_MARGIN_MM, type Limits } from "@/tune";
+import { clampPoint } from "@/wasm";
 import { NumberField } from "./ui";
 
 type End = "start" | "end";

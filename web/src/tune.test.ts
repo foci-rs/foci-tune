@@ -5,7 +5,6 @@ import {
   appendLive,
   assignColors,
   buildLadderRequest,
-  clampPoint,
   DEFAULT_PARAMETERS,
   headlineMetric,
   queueInOrder,
@@ -15,11 +14,8 @@ import {
   runPosition,
   sweepOrder,
   ladderPlotData,
-  patternProblem,
   cruiseAtSpeed,
   expectedProbeEdges,
-  fallbackPattern,
-  patternIsolation,
   patternMode,
   probeEdgeHint,
   suggestedProbeStrokes,
@@ -408,20 +404,6 @@ describe("assignColors", () => {
 });
 
 describe("pattern helpers", () => {
-  const limits = { x: [0, 300] as [number, number], y: [0, 250] as [number, number] };
-
-  test("names the limit an out-of-margin point breaks, and accepts a valid pattern", () => {
-    expect(patternProblem(pattern, limits)).toBeNull();
-    const typed = { start: [1, 100] as [number, number], end: [200, 200] as [number, number] };
-    expect(patternProblem(typed, limits)).toBe("start X 1 is outside 10..290 mm (bed limits minus the 10 mm margin)");
-    const short = { start: [100, 100] as [number, number], end: [100.5, 100] as [number, number] };
-    expect(patternProblem(short, limits)).toBe("the pattern is shorter than 1 mm");
-  });
-
-  test("clamps a point to the limits minus the margin", () => {
-    expect(clampPoint([-5, 400], limits)).toEqual([10, 240]);
-  });
-
   test("remembers the last pattern per stepper and survives a throwing storage", () => {
     const store = new Map<string, string>();
     const storage = {
@@ -893,128 +875,6 @@ describe("sweepRejectionNotes", () => {
     });
     expect(notes).toHaveLength(2);
     expect(notes[1]).toContain("The run at 50 Hz");
-  });
-});
-
-describe("fallbackPattern", () => {
-  const bed = (max: number) => ({ x: [0, max], y: [0, max] }) as { x: [number, number]; y: [number, number] };
-
-  test("on a large bed it is 100 mm along X through the centre", () => {
-    expect(fallbackPattern(bed(300))).toEqual({ start: [100, 150], end: [200, 150] });
-  });
-
-  test("on a small bed it shortens to stay inside the margin, so it raises no warning", () => {
-    const small = bed(70);
-    const p = fallbackPattern(small);
-    expect(patternProblem(p, small)).toBeNull();
-    expect(p).toEqual({ start: [10, 35], end: [60, 35] });
-  });
-});
-
-describe("patternIsolation", () => {
-  const x = { name: "stepper_x", kinematics: "corexy" };
-  const y = { name: "stepper_y", kinematics: "corexy" };
-  const p = (sx: number, sy: number, ex: number, ey: number): Pattern => ({ start: [sx, sy], end: [ex, ey] });
-  const limits = { x: [0, 301], y: [0, 308] } as { x: [number, number]; y: [number, number] };
-  const check = (pattern: Pattern, stepper = x, other: string[] = ["stepper_y"]) =>
-    patternIsolation({ pattern, stepper, others: other, limits });
-
-  test("the proposed corexy diagonals isolate their stepper", () => {
-    expect(check(p(100.5, 104, 200.5, 204)).ok).toBe(true);
-    expect(check(p(100.5, 204, 200.5, 104), y, ["stepper_x"]).ok).toBe(true);
-  });
-
-  test("a path off the diagonal says which motor would move and by how much", () => {
-    const r = check(p(22.7, 18.7, 262.2, 273.7));
-    expect(r.ok).toBe(false);
-    expect(r.message).toBe(
-      "This path is not on the diagonal that moves only stepper_x. stepper_y would move 15.5 mm, and the run would be rejected.",
-    );
-  });
-
-  test("only a millimetre of whole-number rounding is tolerated, leaving the engine's allowance for belt flex", () => {
-    expect(check(p(100, 100, 200, 201)).ok).toBe(true);
-    expect(check(p(100, 100, 200, 202)).ok).toBe(false);
-    expect(check(p(100, 100, 200, 130)).ok).toBe(false);
-  });
-
-  test("a path nine millimetres off the diagonal is flagged, however long the stroke", () => {
-    const r = check(p(30, 21, 270, 270));
-    expect(r.ok).toBe(false);
-    expect(r.message).toContain("stepper_y would move 9.0 mm");
-  });
-
-  test("with no other stepper on the board the message says the other motor", () => {
-    expect(check(p(22.7, 18.7, 262.2, 273.7), x, []).message).toContain("The other motor would move 15.5 mm");
-  });
-
-  test("a cartesian stepper must run along its own axis", () => {
-    const cx = { name: "stepper_x", kinematics: "cartesian" };
-    expect(check(p(100, 150, 200, 150), cx).ok).toBe(true);
-    const bad = check(p(100, 150, 200, 170), cx);
-    expect(bad.ok).toBe(false);
-    expect(bad.message).toBe(
-      "This path is not along the X axis. stepper_y would move 20.0 mm, and the run would be rejected.",
-    );
-  });
-
-  const length = (q: Pattern) => Math.hypot(q.end[0] - q.start[0], q.end[1] - q.start[1]);
-  const mid = (q: Pattern) => [(q.start[0] + q.end[0]) / 2, (q.start[1] + q.end[1]) / 2];
-
-  test("the fix rotates the path about its middle, keeps its length and lands on the diagonal", () => {
-    const off = p(22.7, 18.7, 262.2, 273.7);
-    const fixed = check(off).snapped;
-    expect(check(fixed).ok).toBe(true);
-    expect(Math.abs(length(fixed) - length(off))).toBeLessThan(2);
-    expect(Math.abs(mid(fixed)[0] - mid(off)[0])).toBeLessThan(1);
-    expect(Math.abs(mid(fixed)[1] - mid(off)[1])).toBeLessThan(1);
-    expect(fixed.end[0] - fixed.start[0]).toBe(fixed.end[1] - fixed.start[1]);
-    expect(patternProblem(fixed, limits)).toBeNull();
-  });
-
-  test("the fix is exactly 45 degrees on a corexy and exactly on the axis on a cartesian", () => {
-    const dist = (q: Pattern) => [q.end[0] - q.start[0], q.end[1] - q.start[1]];
-    const ex = check(p(22.7, 18.7, 262.2, 273.7)).snapped;
-    expect(Math.abs(dist(ex)[0])).toBe(Math.abs(dist(ex)[1]));
-    expect(dist(ex)[0]).toBe(dist(ex)[1]);
-    const ey = check(p(100, 200, 200, 90), y, ["stepper_x"]).snapped;
-    expect(dist(ey)[0]).toBe(-dist(ey)[1]);
-    const cx = { name: "stepper_x", kinematics: "cartesian" };
-    const ax = check(p(100, 150, 200, 170), cx).snapped;
-    expect(dist(ax)[1]).toBe(0);
-    const cy = { name: "stepper_y", kinematics: "cartesian" };
-    const ay = check(p(100, 150, 120, 250), cy, ["stepper_x"]).snapped;
-    expect(dist(ay)[0]).toBe(0);
-  });
-
-  test("the fix gives whole-millimetre coordinates", () => {
-    const fixed = check(p(22.7, 18.7, 262.2, 273.7)).snapped;
-    for (const v of [...fixed.start, ...fixed.end]) expect(Number.isInteger(v)).toBe(true);
-  });
-
-  test("the fix shifts the path back inside the bed margin when rotating would leave it", () => {
-    const off = p(200, 100, 280, 240);
-    const fixed = check(off).snapped;
-    expect(check(fixed).ok).toBe(true);
-    expect(patternProblem(fixed, limits)).toBeNull();
-    expect(Math.abs(length(fixed) - length(off))).toBeLessThan(2);
-  });
-
-  test("the fix shortens the path only when it cannot fit at its length", () => {
-    const off = p(10, 298, 291, 10);
-    const fixed = check(off).snapped;
-    expect(check(fixed).ok).toBe(true);
-    expect(patternProblem(fixed, limits)).toBeNull();
-    expect(length(fixed)).toBeLessThan(length(off));
-  });
-
-  test("the fix follows the direction the path already goes", () => {
-    const back = check(p(250, 250, 50, 40)).snapped;
-    expect(back.end[0]).toBeLessThan(back.start[0]);
-    expect(back.end[1]).toBeLessThan(back.start[1]);
-    const anti = check(p(100, 200, 200, 90), y, ["stepper_x"]).snapped;
-    expect(anti.end[0]).toBeGreaterThan(anti.start[0]);
-    expect(anti.end[1]).toBeLessThan(anti.start[1]);
   });
 });
 

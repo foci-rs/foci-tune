@@ -45,18 +45,14 @@ import { useNow } from "@/useNow";
 import { workbench, type WorkbenchState } from "@/workbench";
 import {
   assignColors,
-  bedLimits,
   browserStorage,
   buildLadderRequest,
   declaredMetrics,
-  fallbackPattern,
   DEFAULT_PARAMETERS,
   loadPattern,
-  patternIsolation,
   patternMode,
   nextSession,
   parseNumberList,
-  patternProblem,
   probeEdgeHint,
   probeToggleSpacing,
   isUnknownSession,
@@ -79,6 +75,7 @@ import {
   type RunType,
   type Setup,
 } from "@/tune";
+import { bedLimits, fallbackPattern, patternIsolation, patternProblem } from "@/wasm";
 import { defaultLadderValues, ladderFieldErrors } from "@/wasm";
 import { Route as rootRoute } from "./__root";
 
