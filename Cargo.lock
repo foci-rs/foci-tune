@@ -503,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "foci-tune"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "assert_cmd",
  "axum",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "foci-tune-analysis"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "foci-trace-proto",
  "foci-tune-rules",
@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "foci-tune-rules"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "foci-tune-wasm"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "foci-tune-rules",
  "serde",
