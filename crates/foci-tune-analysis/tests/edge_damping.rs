@@ -110,6 +110,53 @@ fn two_ring_frequencies_at_one_damping_assess_to_that_damping() {
     assert_eq!((d.fitted, d.edges), (44, 44));
 }
 
+fn two_modes(low: (f64, f64, usize), high: (f64, f64, usize)) -> Vec<Vec<f64>> {
+    let ring = |(hz, zeta, n): (f64, f64, usize)| -> Vec<Vec<f64>> {
+        ramp(hz - 2.0, hz + 2.0, n)
+            .iter()
+            .map(|&h| response(h, zeta))
+            .collect()
+    };
+    let mut all = ring(low);
+    all.extend(ring(high));
+    all
+}
+
+#[test]
+fn separate_ring_modes_are_each_assessed_and_the_lower_damped_one_is_the_headline() {
+    let responses = two_modes((75.0, 0.05, 22), (215.0, 0.035, 45));
+
+    let d = edge_damping(&responses, DT).expect("two coherent modes assess");
+
+    assert!((d.zeta - 0.035).abs() < 0.003, "{d:?}");
+    assert!((d.damped_hz - 215.0).abs() < 3.0, "{d:?}");
+    assert_eq!(d.modes.len(), 2, "{d:?}");
+    assert!((d.modes[0].damped_hz - 75.0).abs() < 3.0, "{d:?}");
+    assert!((d.modes[0].zeta - 0.05).abs() < 0.004, "{d:?}");
+    assert_eq!((d.modes[0].fitted, d.modes[1].fitted), (22, 45));
+    assert_eq!((d.fitted, d.edges), (67, 67));
+}
+
+#[test]
+fn a_poorly_damped_minority_mode_still_sets_the_headline() {
+    let responses = two_modes((75.0, 0.02, 14), (215.0, 0.06, 45));
+
+    let d = edge_damping(&responses, DT).expect("two coherent modes assess");
+
+    assert!((d.zeta - 0.02).abs() < 0.003, "{d:?}");
+    assert!((d.damped_hz - 75.0).abs() < 3.0, "{d:?}");
+}
+
+#[test]
+fn a_few_stray_edges_at_another_frequency_do_not_form_a_mode() {
+    let responses = two_modes((150.0, 0.034, 33), (320.0, 0.034, 5));
+
+    let d = edge_damping(&responses, DT).expect("the stray edges are set aside");
+
+    assert_eq!(d.modes.len(), 1, "{d:?}");
+    assert!((d.damped_hz - 150.0).abs() < 3.0, "{d:?}");
+}
+
 #[test]
 fn frequencies_scattered_beyond_the_relative_limit_are_unassessable() {
     let responses: Vec<Vec<f64>> = ramp(110.0, 230.0, 33)

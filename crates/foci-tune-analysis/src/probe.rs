@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
+use serde::{Deserialize, Serialize};
 
 use crate::fit::{DampedFit, FitError, fit_damped, fit_damped_edge};
 use crate::ladder::median;
@@ -126,20 +127,41 @@ pub const MAX_RELATIVE_HZ_SPREAD: f64 = 0.15;
 
 const MAD_TO_SIGMA: f64 = 1.4826;
 
-/// Damping assessed from independent per-edge fits.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EdgeDamping {
-    /// Median damping ratio over the fitted edges. An edge whose ring does not decay counts as
+/// Largest ratio between neighbouring sorted ring frequencies that still belongs to one mode.
+pub const MODE_GAP_RATIO: f64 = 1.25;
+
+/// One ring mode: edges whose fitted frequencies sit together.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RingMode {
+    /// Median damped frequency of the mode's edges, in Hz.
+    pub damped_hz: f64,
+    /// Median damping ratio of the mode's edges. An edge whose ring does not decay counts as
     /// zero, so this is never negative.
     pub zeta: f64,
-    /// Median damped frequency over the fitted edges, in Hz.
+    /// Scaled median absolute deviation of the mode's damped frequency, in Hz.
+    pub hz_spread: f64,
+    /// Edges in the mode.
+    pub fitted: usize,
+}
+
+/// Damping assessed from independent per-edge fits.
+///
+/// `zeta`, `damped_hz` and `hz_spread` describe the least damped mode, since that is the ring
+/// closest to instability.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeDamping {
+    /// Damping ratio of the least damped mode.
+    pub zeta: f64,
+    /// Damped frequency of the least damped mode, in Hz.
     pub damped_hz: f64,
-    /// Scaled median absolute deviation of the per-edge damped frequency, in Hz.
+    /// Scaled median absolute deviation of the least damped mode's frequency, in Hz.
     pub hz_spread: f64,
     /// Edges whose fit was admissible.
     pub fitted: usize,
     /// Edge responses offered to the fit.
     pub edges: usize,
+    /// Every mode with at least [`MIN_FITTED_EDGES`] edges, by ascending frequency.
+    pub modes: Vec<RingMode>,
 }
 
 /// Reasons a per-edge damping assessment is withheld.
@@ -185,18 +207,20 @@ fn fit_pool() -> Option<&'static ThreadPool> {
     .as_ref()
 }
 
-/// Fits each edge response on its own and reports the median damping ratio.
+/// Fits each edge response on its own and reports the damping ratio of each ring mode.
 ///
 /// Averaging edges whose ring frequency differs decoheres the mean and inflates the fitted
-/// damping, so the fit is done per edge. Edges may ring at different frequencies; fits whose
-/// frequencies scatter widely follow noise, and their damping is withheld. An edge that rings
-/// without decaying counts as zero damping and toward the fitted-edge minimum.
+/// damping, so the fit is done per edge. Edges are grouped into modes where the sorted ring
+/// frequencies jump by more than [`MODE_GAP_RATIO`]; groups of fewer than [`MIN_FITTED_EDGES`]
+/// edges are set aside as strays. Within a mode, fits whose frequencies scatter widely follow
+/// noise, and the damping is withheld. An edge that rings without decaying counts as zero
+/// damping and toward the fitted-edge minimum.
 ///
 /// # Errors
 ///
 /// [`EdgeDampingError::TooFewFits`] with fewer than [`MIN_FITTED_EDGES`] admissible fits;
-/// [`EdgeDampingError::Incoherent`] when the scaled MAD of the damped frequencies exceeds
-/// [`MAX_RELATIVE_HZ_SPREAD`] of their median.
+/// [`EdgeDampingError::Incoherent`] when the scaled MAD of a mode's damped frequencies exceeds
+/// [`MAX_RELATIVE_HZ_SPREAD`] of its median, or when no group reaches [`MIN_FITTED_EDGES`].
 pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, EdgeDampingError> {
     let fit_one = |r: &Vec<f64>| fit_damped_edge(r, dt_s).ok();
     let fits: Vec<DampedFit> = match fit_pool() {
@@ -207,24 +231,57 @@ pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, Ed
     if fitted < MIN_FITTED_EDGES {
         return Err(EdgeDampingError::TooFewFits { fitted, edges });
     }
+    let mut by_hz: Vec<&DampedFit> = fits.iter().collect();
+    by_hz.sort_by(|a, b| a.damped_hz.total_cmp(&b.damped_hz));
+    let mut groups: Vec<Vec<&DampedFit>> = Vec::new();
+    for fit in by_hz {
+        match groups.last_mut() {
+            Some(group) if fit.damped_hz <= group[group.len() - 1].damped_hz * MODE_GAP_RATIO => {
+                group.push(fit);
+            }
+            _ => groups.push(vec![fit]),
+        }
+    }
+    let mut modes = Vec::new();
+    for group in groups.iter().filter(|g| g.len() >= MIN_FITTED_EDGES) {
+        let mode = ring_mode(group);
+        if mode.hz_spread > MAX_RELATIVE_HZ_SPREAD * mode.damped_hz {
+            return Err(EdgeDampingError::Incoherent {
+                hz_spread: mode.hz_spread,
+                damped_hz: mode.damped_hz,
+            });
+        }
+        modes.push(mode);
+    }
+    let Some(worst) = modes.iter().min_by(|a, b| a.zeta.total_cmp(&b.zeta)) else {
+        let all: Vec<&DampedFit> = fits.iter().collect();
+        let pooled = ring_mode(&all);
+        return Err(EdgeDampingError::Incoherent {
+            hz_spread: pooled.hz_spread,
+            damped_hz: pooled.damped_hz,
+        });
+    };
+    Ok(EdgeDamping {
+        zeta: worst.zeta,
+        damped_hz: worst.damped_hz,
+        hz_spread: worst.hz_spread,
+        fitted,
+        edges,
+        modes: modes.clone(),
+    })
+}
+
+fn ring_mode(fits: &[&DampedFit]) -> RingMode {
     let hz: Vec<f64> = fits.iter().map(|f| f.damped_hz).collect();
     let zeta: Vec<f64> = fits.iter().map(|f| f.zeta).collect();
     let damped_hz = median(&hz);
     let deviations: Vec<f64> = hz.iter().map(|h| (h - damped_hz).abs()).collect();
-    let hz_spread = MAD_TO_SIGMA * median(&deviations);
-    if hz_spread > MAX_RELATIVE_HZ_SPREAD * damped_hz {
-        return Err(EdgeDampingError::Incoherent {
-            hz_spread,
-            damped_hz,
-        });
-    }
-    Ok(EdgeDamping {
-        zeta: median(&zeta).max(0.0),
+    RingMode {
         damped_hz,
-        hz_spread,
-        fitted,
-        edges,
-    })
+        zeta: median(&zeta).max(0.0),
+        hz_spread: MAD_TO_SIGMA * median(&deviations),
+        fitted: fits.len(),
+    }
 }
 
 /// Probe results for one channel.

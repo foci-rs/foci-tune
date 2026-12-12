@@ -11,7 +11,7 @@ use foci_tune::model::{DampingOutcome, ProbeRecord, RunId, RunState};
 use foci_tune::moonraker::{KlippyState, MoonrakerApi};
 use foci_tune::stimulus::{RunKind, velocity_limit_line};
 use foci_tune_analysis::ladder::LadderError;
-use foci_tune_analysis::probe::{EdgeDamping, EdgeDampingError};
+use foci_tune_analysis::probe::{EdgeDamping, EdgeDampingError, RingMode};
 use rig::*;
 use serde_json::json;
 
@@ -1478,6 +1478,7 @@ fn headline_zeta_prefers_per_edge_damping() {
         hz_spread: 0.8,
         fitted: 33,
         edges: 33,
+        modes: Vec::new(),
     });
     assert_eq!(p.headline_zeta(), Some(0.034));
 
@@ -1494,6 +1495,12 @@ fn edge_damping_with(zeta: f64, damped_hz: f64) -> EdgeDamping {
         hz_spread: 0.8,
         fitted: 30,
         edges: 33,
+        modes: vec![RingMode {
+            damped_hz,
+            zeta,
+            hz_spread: 0.8,
+            fitted: 30,
+        }],
     }
 }
 
@@ -1508,6 +1515,12 @@ fn damping_outcome_maps_ok_err_and_non_finite() {
             hz_spread: 0.8,
             fitted: 30,
             edges: 33,
+            modes: vec![RingMode {
+                damped_hz: 152.0,
+                zeta: 0.034,
+                hz_spread: 0.8,
+                fitted: 30,
+            }],
         }
     );
 
@@ -1547,6 +1560,7 @@ fn damping_outcome_serialises_with_a_status_tag() {
         hz_spread: 0.8,
         fitted: 30,
         edges: 33,
+        modes: Vec::new(),
     };
     let unassessable = DampingOutcome::Unassessable {
         reason: "spread".into(),
@@ -1558,6 +1572,16 @@ fn damping_outcome_serialises_with_a_status_tag() {
         let back: DampingOutcome = serde_json::from_value(value).unwrap();
         assert_eq!(back, outcome);
     }
+}
+
+#[test]
+fn an_assessed_record_written_before_modes_were_tracked_still_loads() {
+    let legacy = r#"{"status":"assessed","zeta":0.034,"damped_hz":152.0,"hz_spread":0.8,
+        "fitted":30,"edges":33}"#;
+
+    let outcome: DampingOutcome = serde_json::from_str(legacy).unwrap();
+
+    assert!(matches!(outcome, DampingOutcome::Assessed { ref modes, .. } if modes.is_empty()));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -7,7 +7,7 @@ use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use foci_tune_analysis::fit::{DampedFit, FitError};
-use foci_tune_analysis::probe::{EdgeDamping, EdgeDampingError, ProbeMetrics};
+use foci_tune_analysis::probe::{EdgeDamping, EdgeDampingError, ProbeMetrics, RingMode};
 use foci_tune_analysis::protocol::{ControlState, Metadata};
 use foci_tune_analysis::standstill::StandstillMetrics;
 use foci_tune_analysis::tracking::TrackingMetrics;
@@ -607,6 +607,10 @@ pub enum DampingOutcome {
         fitted: usize,
         /// Edge responses offered to the fit.
         edges: usize,
+        /// Every ring mode found, by ascending frequency; the headline is the least damped.
+        /// Empty in records written before modes were tracked.
+        #[serde(default)]
+        modes: Vec<RingMode>,
     },
     /// No single damping ratio applies.
     Unassessable {
@@ -629,6 +633,7 @@ impl From<&Result<EdgeDamping, EdgeDampingError>> for DampingOutcome {
                     hz_spread: d.hz_spread,
                     fitted: d.fitted,
                     edges: d.edges,
+                    modes: d.modes.clone(),
                 }
             }
             Ok(_) => Self::Unassessable {
