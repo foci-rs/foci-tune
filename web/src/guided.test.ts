@@ -35,6 +35,8 @@ import {
   driftLines,
   gatesBody,
   stepSummary,
+  speedNote,
+  type RungView,
 } from "./guided";
 
 const gains = { velocity_p: 1000, velocity_i: 50, position_p: 800, position_i: 0 };
@@ -1180,5 +1182,58 @@ describe("resultRows", () => {
     t.steps[2].chosen_shown = null;
     const live = { velocity_p: 841, velocity_i: 406, position_p: 141 };
     expect(resultRows(t, live)[2].active).toBe(false);
+  });
+});
+
+describe("speedNote", () => {
+  const row = (index: number, raw: number, p99: number[], over: Partial<RungView> = {}): RungView => ({
+    index,
+    shown: raw,
+    raw,
+    verdict: "Scored",
+    skipped: null,
+    marginal: false,
+    inadmissible: false,
+    unscored: false,
+    score: Math.max(...p99),
+    zeta: 0.05,
+    zetaReason: null,
+    p99BySpeed: p99,
+    worstTorqueSd: null,
+    recommended: null,
+    repeatsDone: 3,
+    decidingSpeed: 3,
+    gap: null,
+    tolerance: null,
+    best: false,
+    detail: null,
+    ...over,
+  });
+  const speeds = [100, 200, 400, 800];
+
+  test("says which speeds do better at other gains than the one the worst speed sets", () => {
+    const rows = [
+      row(0, 661, [113, 189, 277, 413]),
+      row(1, 833, [94, 136, 194, 287], { recommended: "measured", best: true }),
+      row(2, 1049, [70, 89, 122, 297]),
+      row(3, 1665, [43, 57, 140, 327]),
+    ];
+    expect(speedNote(rows, speeds)).toBe(
+      "The recommended gain, 833, is set by the error at 800 mm/s. Other speeds do better at other gains: 100 mm/s at 1665 (43 μm instead of 94 μm), 200 mm/s at 1665 (57 μm instead of 136 μm), 400 mm/s at 1049 (122 μm instead of 194 μm).",
+    );
+  });
+
+  test("ignores gains that were not scored and differences under ten percent", () => {
+    const rows = [
+      row(0, 833, [94, 136, 194, 287], { recommended: "measured" }),
+      row(1, 1049, [90, 136, 190, 300]),
+      row(2, 2098, [10, 10, 10, 10], { score: null, inadmissible: true }),
+    ];
+    expect(speedNote(rows, speeds)).toBeNull();
+  });
+
+  test("says nothing without a measured recommendation", () => {
+    const rows = [row(0, 833, [94, 136, 194, 287]), row(1, 1049, [30, 40, 50, 300], { recommended: "interpolated" })];
+    expect(speedNote(rows, speeds)).toBeNull();
   });
 });

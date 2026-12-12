@@ -47,6 +47,7 @@ import {
   stepSentence,
   standstillCheckNote,
   sweepProgress,
+  speedNote,
   stepSummary,
   DEFAULT_PREPARE,
   liveControlFor,
@@ -631,6 +632,7 @@ function StepCard({ tune, index, extensionText }: { tune: Tune; index: number; e
   const summary = stepSummary(tune, index);
   const mark = recommendedGain(tune, index);
   const label = axisLabel(step.axis);
+  const perSpeed = speedNote(rows, tune.setup.speeds_mm_s);
 
   return (
     <Card label={`${axisTitle(step.axis)} sweep`}>
@@ -639,6 +641,7 @@ function StepCard({ tune, index, extensionText }: { tune: Tune; index: number; e
       {summary.failed !== null && <p className="mb-2 text-sm text-amber-400">Stopped: {summary.failed}</p>}
       {summary.halt !== null && <p className="mb-2 text-sm text-amber-400">{summary.halt}</p>}
       {summary.tieNote !== null && <p className="mb-2 text-sm">{summary.tieNote}</p>}
+      {perSpeed !== null && <p className="mb-2 text-sm">{perSpeed}</p>}
       <SweepResultsTable label={label} rows={rows} speeds={tune.setup.speeds_mm_s} />
       {standstillCheckNote(tune, index) !== null && (
         <p className="mt-2 text-xs text-muted-foreground">{standstillCheckNote(tune, index)}</p>

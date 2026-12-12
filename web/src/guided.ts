@@ -146,6 +146,39 @@ export function stepSummary(tune: Tune, step: number): StepSummary {
   };
 }
 
+/** How much lower another gain's error must be before a speed is said to prefer it. */
+const SPEED_PREFERENCE_MARGIN = 0.1;
+
+/**
+ * Says when some test speeds do better at other scored gains than at the recommended one. The
+ * score is the worst speed, so a gain can be recommended for the fast speed while slower speeds
+ * keep improving at higher gains. Null without a measured recommendation or any such speed.
+ */
+export function speedNote(rows: RungView[], speeds: number[]): string | null {
+  const chosen = rows.find((r) => r.recommended === "measured");
+  if (chosen === undefined) return null;
+  const scored = rows.filter((r) => r.score !== null);
+  const better = speeds.flatMap((speed, s) => {
+    const at = chosen.p99BySpeed[s];
+    if (at === null || at === undefined) return [];
+    const best = scored.reduce<RungView | null>(
+      (lowest, r) => ((r.p99BySpeed[s] ?? Infinity) < (lowest?.p99BySpeed[s] ?? Infinity) ? r : lowest),
+      null,
+    );
+    const lowest = best?.p99BySpeed[s];
+    if (best === null || lowest === null || lowest === undefined) return [];
+    if (best.index === chosen.index || lowest > at * (1 - SPEED_PREFERENCE_MARGIN)) return [];
+    return [`${speed} mm/s at ${best.raw} (${Math.round(lowest)} μm instead of ${Math.round(at)} μm)`];
+  });
+  if (better.length === 0) return null;
+  const setBy = chosen.decidingSpeed === null ? null : speeds[chosen.decidingSpeed];
+  const lead =
+    setBy === null || setBy === undefined
+      ? `The recommended gain, ${chosen.raw}, is not the lowest error at every speed.`
+      : `The recommended gain, ${chosen.raw}, is set by the error at ${setBy} mm/s.`;
+  return `${lead} Other speeds do better at other gains: ${better.join(", ")}.`;
+}
+
 function tieNote(step: TuneStep, assessment: LadderAssessment): string | null {
   const tie = assessment.tie;
   if (tie.length < 2) return null;
