@@ -1,0 +1,22 @@
+name: advisories
+
+# New RustSec advisories appear without any push, so the deny job in ci.yml can sit green until a
+# release needs it. This run checks the committed lockfile daily; GitHub emails the person who
+# last edited the schedule when it fails.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
