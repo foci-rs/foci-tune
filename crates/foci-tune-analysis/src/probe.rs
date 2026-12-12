@@ -19,7 +19,11 @@ pub const POST: usize = 60;
 pub const FIT_RANGE: (usize, usize) = (2, 55);
 
 const PSD_FS_HZ: f64 = 1000.0;
-pub(crate) const PSD_BAND_HZ: (f64, f64) = (60.0, 490.0);
+const PSD_BAND_HZ: (f64, f64) = (60.0, 490.0);
+/// Damped frequencies a fit may report, in Hz. The lower bound sits below the torque PSD band
+/// because rings at the lowest gains of a sweep fall under 60 Hz; the fit window still holds
+/// more than two cycles there, and a response with no ring fits far below it.
+pub(crate) const FIT_BAND_HZ: (f64, f64) = (40.0, 490.0);
 const DETREND_WINDOW: usize = 25;
 
 fn span(xs: &[i32]) -> i64 {

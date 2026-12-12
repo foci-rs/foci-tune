@@ -6,7 +6,7 @@ use levenberg_marquardt::{LeastSquaresProblem, LevenbergMarquardt};
 use nalgebra::storage::Owned;
 use nalgebra::{DVector, Dyn, OMatrix, U6, Vector6};
 
-use crate::probe::{FIT_RANGE, PSD_BAND_HZ};
+use crate::probe::{FIT_BAND_HZ, FIT_RANGE};
 
 const MAX_EVALUATIONS: usize = 2_000;
 const PARAMS: usize = 6;
@@ -14,10 +14,10 @@ const SOLVER_TOLERANCE: f64 = 1e-8;
 const OSCILLATORY_PARAMS: usize = 4;
 const AMPLITUDE_SIGNS: [f64; 2] = [1.0, -1.0];
 const START_ZETAS: [f64; 2] = [0.05, 0.1];
-const START_HZ: [f64; 3] = [120.0, 150.0, 180.0];
+const START_HZ: [f64; 4] = [60.0, 120.0, 150.0, 180.0];
 const START_PHASES: [f64; 2] = [0.0, -FRAC_PI_2];
 const START_TAU_S: f64 = 0.02;
-const START_COUNT: usize = 24;
+const START_COUNT: usize = 32;
 
 type Jacobian = OMatrix<f64, Dyn, U6>;
 
@@ -53,7 +53,7 @@ pub enum FitError {
     #[error("fitted damping ratio {0} is outside (0, 1)")]
     ZetaOutOfRange(f64),
     /// The damped frequency lies outside the analysis band.
-    #[error("damped frequency {0} Hz is outside 60 to 490 Hz")]
+    #[error("damped frequency {0} Hz is outside 40 to 490 Hz")]
     FrequencyOffBand(f64),
     /// The cosine amplitude is implausibly large for the data.
     #[error("cosine amplitude {0} exceeds twice the ensemble peak")]
@@ -224,7 +224,7 @@ fn solve_from(
     let damped_hz = p[2] * (1.0 - zeta * zeta).max(0.0).sqrt() / TAU;
     let error = if !(zeta > min_zeta && zeta < 1.0) {
         Some(FitError::ZetaOutOfRange(zeta))
-    } else if !(PSD_BAND_HZ.0..=PSD_BAND_HZ.1).contains(&damped_hz) {
+    } else if !(FIT_BAND_HZ.0..=FIT_BAND_HZ.1).contains(&damped_hz) {
         Some(FitError::FrequencyOffBand(damped_hz))
     } else if p[0].abs() > 2.0 * peak {
         Some(FitError::AmplitudeExcessive(p[0]))
@@ -243,7 +243,7 @@ fn solve_from(
 /// Fits `A exp(-z w t) cos(w sqrt(1 - z^2) t + phi) + B exp(-t / tau)` to
 /// `mean[2..55]` sampled every `dt_s` seconds.
 ///
-/// The solver runs from a fixed set of 24 starts; the admissible converged solution
+/// The solver runs from a fixed set of 32 starts; the admissible converged solution
 /// with the lowest residual wins. A solution is admissible when `0 < z < 1`, the
 /// damped frequency lies in the analysis band and `|A|` is at most twice the peak
 /// magnitude of `mean[..55]`.

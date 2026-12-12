@@ -171,6 +171,37 @@ fn edges_split_across_modes_too_small_to_assess_say_so_not_a_spread() {
 }
 
 #[test]
+fn a_ring_below_the_old_sixty_hertz_bound_assesses() {
+    let responses: Vec<Vec<f64>> = ramp(48.0, 52.0, 33)
+        .iter()
+        .map(|&hz| response(hz, 0.05))
+        .collect();
+
+    let d = edge_damping(&responses, DT).expect("a 50 Hz ring is a ring");
+
+    assert!((d.zeta - 0.05).abs() < 0.005, "{d:?}");
+    assert!((d.damped_hz - 50.0).abs() < 2.0, "{d:?}");
+}
+
+#[test]
+fn a_response_with_no_ring_at_all_gets_no_damping() {
+    let flat: Vec<Vec<f64>> = (0..33)
+        .map(|_| {
+            (0..POST)
+                .map(|k| 0.25 * (-(k as f64 * DT) / 0.0045).exp())
+                .collect()
+        })
+        .collect();
+
+    let d = edge_damping(&flat, DT);
+
+    assert!(
+        matches!(d, Err(EdgeDampingError::TooFewFits { .. })),
+        "{d:?}"
+    );
+}
+
+#[test]
 fn frequencies_scattered_beyond_the_relative_limit_are_unassessable() {
     let responses: Vec<Vec<f64>> = ramp(110.0, 230.0, 33)
         .iter()
