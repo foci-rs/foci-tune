@@ -24,6 +24,7 @@ const row = (index: number, over: Partial<RungView> = {}): RungView => ({
   tolerance: null,
   best: false,
   detail: null,
+  zetaReason: null,
   ...over,
 });
 
@@ -129,4 +130,13 @@ test("a status with detail explains itself on hover", async () => {
 test("the recommended gain is not followed by a technical suffix", () => {
   render(table({ rows: [row(0, { verdict: "Recommended", recommended: "measured" })] }));
   expect(screen.queryByText("(measured)")).toBeNull();
+});
+
+test("a rung without a damping value says why on hover instead of a bare dash", async () => {
+  const reason = "ring frequency spread 3.6 Hz exceeds 3 Hz";
+  render(table({ rows: [row(0, { zeta: null, zetaReason: reason })] }));
+  const cell = within(screen.getAllByRole("row")[1]).getAllByRole("cell")[5];
+  expect(cell).toHaveTextContent("n/a");
+  fireEvent.focus(within(cell).getByText("n/a"));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(reason);
 });

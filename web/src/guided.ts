@@ -38,6 +38,8 @@ export interface RungView {
   unscored: boolean;
   score: number | null;
   zeta: number | null;
+  /** Why the damping could not be measured, when a repeat recorded a reason. */
+  zetaReason: string | null;
   p99BySpeed: (number | null)[];
   worstTorqueSd: number | null;
   recommended: RecommendationKind | null;
@@ -255,6 +257,7 @@ export function rungView(tune: Tune, step: number): RungView[] {
       unscored: verdict?.unscored != null,
       score: verdict?.score ?? null,
       zeta: medians?.zeta ?? null,
+      zetaReason: rung.repeat_values.find((r) => r.zeta === "Unassessable" && r.zeta_reason)?.zeta_reason ?? null,
       p99BySpeed: medians?.p99_by_speed ?? [],
       worstTorqueSd: medians?.worst_torque_sd ?? null,
       recommended,

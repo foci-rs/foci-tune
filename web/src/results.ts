@@ -104,9 +104,9 @@ export function measuredLines(run: Run, type: RunType): string[] {
   if (type === "probe") {
     const p = m.probe;
     if (p === null) return ["Nothing was measured."];
-    const v = p.velocity;
+    const v = p.damping ?? p.velocity;
     const lines =
-      v.status === "fit"
+      v.status === "assessed" || v.status === "fit"
         ? [`Damping: ${formatNumber(v.zeta, 3)}`, `Ringing frequency: ${formatNumber(v.damped_hz, 1)} Hz`]
         : [`Damping: could not be measured (${v.reason})`];
     lines.push(`Step responses recorded: ${p.edges} (at least ${PROBE_MIN_EDGES} are needed)`);

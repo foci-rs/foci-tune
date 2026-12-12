@@ -174,6 +174,11 @@ export function headlineMetric(run: Run, type: RunType): Headline {
       };
     }
     case "probe": {
+      const damping = m?.probe?.damping;
+      if (damping?.status === "unassessable") {
+        return { label: "velocity zeta", value: null, unit: "", note: damping.reason };
+      }
+      if (damping?.status === "assessed") return { label: "velocity zeta", value: damping.zeta, unit: "" };
       const fit = m?.probe?.velocity;
       if (fit?.status === "failed") {
         return { label: "velocity zeta", value: null, unit: "", note: fit.reason };

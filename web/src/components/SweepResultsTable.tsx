@@ -64,7 +64,13 @@ export function SweepResultsTable({ label, rows, speeds }: { label: string; rows
                       ? `${fmt(r.gap, 1)} μm`
                       : `${fmt(r.gap, 1)} μm ± ${fmt(r.tolerance, 1)} μm`}
               </td>
-              <td className="pr-4">{fmt(r.zeta)}</td>
+              <td className="pr-4">
+                {r.zeta === null && r.zetaReason !== null ? (
+                  <Explained tip={`Damping could not be measured: ${r.zetaReason}.`}>n/a</Explained>
+                ) : (
+                  fmt(r.zeta)
+                )}
+              </td>
               {speeds.map((s, i) => (
                 <td key={s} className="pr-4">
                   {fmt(r.p99BySpeed[i] ?? null)}

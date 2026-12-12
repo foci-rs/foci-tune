@@ -151,6 +151,24 @@ describe("headlineMetric", () => {
     });
   });
 
+  test("probe: the per-edge damping the gate reads wins over the ensemble fit", () => {
+    const ensemble = { status: "fit", damped_hz: 74, zeta: 0.056 };
+    const kind: RunKind = {
+      Probe: { speed_mm_s: 195, high_gain: 1.3, segments_between_toggles: 3, strokes: 8 },
+    };
+    const probe = (damping: unknown) => ({
+      probe: { velocity: ensemble, edges: 72, damping },
+    });
+    const spread = "ring frequency spread 3.6 Hz exceeds 3 Hz";
+    expect(headlineMetric(run(kind, probe({ status: "unassessable", reason: spread })), "probe")).toMatchObject({
+      value: null,
+      note: spread,
+    });
+    expect(headlineMetric(run(kind, probe({ status: "assessed", zeta: 0.052, damped_hz: 69 })), "probe")).toMatchObject(
+      { value: 0.052 },
+    );
+  });
+
   test("standstill: worst torque sd", () => {
     const r = run(
       { Standstill: { rests: 8, dwell_s: 3 } },

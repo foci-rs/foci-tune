@@ -270,7 +270,13 @@ export interface ProbeRecord {
   edges: number;
   stderr_at_peak: number | null;
   torque_psd_peak_hz: number | null;
+  /** Per-edge damping, the value rungs are gated on; absent in records written before it existed. */
+  damping?: DampingOutcome | null;
 }
+
+export type DampingOutcome =
+  | { status: "assessed"; zeta: number; damped_hz: number; hz_spread: number; fitted: number; edges: number }
+  | { status: "unassessable"; reason: string };
 
 export interface RestRecord {
   index: number;
@@ -439,6 +445,8 @@ export type RungOutcome = { Assessed: number } | "Unassessable";
 
 export interface RepeatResult {
   zeta: RungOutcome;
+  /** Why the damping could not be measured; absent when it was or no reason was recorded. */
+  zeta_reason?: string;
   p99_by_speed: (number | null)[];
   worst_torque_sd: number | null;
 }

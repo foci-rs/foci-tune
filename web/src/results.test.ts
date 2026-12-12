@@ -89,6 +89,26 @@ test("a probe is described in plain words", () => {
   ]);
 });
 
+test("a probe says why its per-edge damping was rejected, not the ensemble value it ignored", () => {
+  const velocity = { status: "fit", zeta: 0.056, damped_hz: 74 };
+  const rejected = probeRun({
+    velocity,
+    edges: 72,
+    torque_psd_peak_hz: null,
+    damping: { status: "unassessable", reason: "ring frequency spread 3.6 Hz exceeds 3 Hz" },
+  });
+  expect(measuredLines(rejected, "probe")[0]).toBe(
+    "Damping: could not be measured (ring frequency spread 3.6 Hz exceeds 3 Hz)",
+  );
+  const assessed = probeRun({
+    velocity,
+    edges: 72,
+    torque_psd_peak_hz: null,
+    damping: { status: "assessed", zeta: 0.052, damped_hz: 69.2 },
+  });
+  expect(measuredLines(assessed, "probe").slice(0, 2)).toEqual(["Damping: 0.052", "Ringing frequency: 69.2 Hz"]);
+});
+
 test("a probe whose fit failed says so, and a run without metrics says nothing was measured", () => {
   const failed = probeRun({
     velocity: { status: "failed", reason: "no oscillation" },

@@ -244,6 +244,18 @@ describe("rungView", () => {
     expect(rows.map((r) => r.verdict)).toEqual(["Measured, waiting for the verdict", "1 of 2 repeats", "Pending"]);
   });
 
+  test("carries why a rung's damping could not be measured", () => {
+    const reason = "ring frequency spread 3.6 Hz exceeds 3 Hz";
+    const bad = { zeta: "Unassessable" as const, zeta_reason: reason, p99_by_speed: [3], worst_torque_sd: 1 };
+    const good = { zeta: { Assessed: 0.1 }, p99_by_speed: [3], worst_torque_sd: 1 };
+    const s = step({
+      repeats: 2,
+      rungs: [rung(0, { repeat_values: [good, bad] }), rung(1, { repeat_values: [good, good] })],
+    });
+    const rows = rungView(tune("Running", [s]), 0);
+    expect(rows.map((r) => r.zetaReason)).toEqual([reason, null]);
+  });
+
   test("explains a rung left unassessed after a halt", () => {
     const s = step({
       assessment: {
