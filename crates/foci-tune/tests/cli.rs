@@ -108,6 +108,22 @@ struct PrefixedRoot {
     exe: std::path::PathBuf,
 }
 
+/// Runs `exe` until the kernel stops refusing it as busy.
+///
+/// A sibling test that forks while the copy's write handle is open hands the handle to its child
+/// until that child execs, and until then executing the copy fails with `ETXTBSY`. Once one run
+/// gets through, no process holds the file open for writing any more.
+fn wait_until_executable(exe: &std::path::Path) {
+    for _ in 0..100 {
+        match std::process::Command::new(exe).arg("--version").output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => return,
+        }
+    }
+}
+
 impl PrefixedRoot {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
@@ -133,6 +149,7 @@ impl PrefixedRoot {
         .unwrap();
         let exe = root.join("home/pi/foci-tune/foci-tune-aarch64");
         std::fs::copy(assert_cmd::cargo::cargo_bin("foci-tune"), &exe).unwrap();
+        wait_until_executable(&exe);
         std::os::unix::fs::symlink(
             "foci-tune-aarch64",
             root.join("home/pi/foci-tune/foci-tune"),
