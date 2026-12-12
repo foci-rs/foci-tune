@@ -256,6 +256,42 @@ describe("rungView", () => {
     expect(rows.map((r) => r.zetaReason)).toEqual([reason, null]);
   });
 
+  describe("tieNote", () => {
+    const scored = (score: number) => ({ ...none, score, deciding_speed: 1 });
+    const withTie = (scores: (number | null)[], tie: number[]) =>
+      tune("AwaitingChoice", [
+        step({
+          assessment: {
+            verdicts: scores.map((s) => (s === null ? { ...none } : scored(s))),
+            medians: scores.map(() => medians([1])),
+            halt: null,
+            best: tie[0] ?? null,
+            runner_up: null,
+            tie,
+            spreads: [],
+          },
+        }),
+      ]);
+
+    test("says when every scored gain is indistinguishable and which one is recommended", () => {
+      const note = stepSummary(withTie([290, 288, 291, 289], [0, 1, 2, 3]), 0).tieNote;
+      expect(note).toBe(
+        "These gains could not be told apart: all 4 scored gains were within measurement noise of each other, so changing this gain made no measurable difference. The lowest, 1000, is recommended.",
+      );
+    });
+
+    test("names the gains within noise of the best when others are clearly worse", () => {
+      const note = stepSummary(withTie([290, 288, 400, 520], [0, 1]), 0).tieNote;
+      expect(note).toBe(
+        "Gains 1000 and 1260 scored within measurement noise of the best. The lowest, 1000, is recommended.",
+      );
+    });
+
+    test("says nothing when one gain is clearly best", () => {
+      expect(stepSummary(withTie([290, 400, 520, 600], [0]), 0).tieNote).toBeNull();
+    });
+  });
+
   test("explains a rung left unassessed after a halt", () => {
     const s = step({
       assessment: {

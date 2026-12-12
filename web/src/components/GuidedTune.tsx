@@ -638,6 +638,7 @@ function StepCard({ tune, index, extensionText }: { tune: Tune; index: number; e
       {step.chosen_shown !== null && <p className="mb-3 text-sm">Chosen gain: {Math.round(step.chosen_shown)}</p>}
       {summary.failed !== null && <p className="mb-2 text-sm text-amber-400">Stopped: {summary.failed}</p>}
       {summary.halt !== null && <p className="mb-2 text-sm text-amber-400">{summary.halt}</p>}
+      {summary.tieNote !== null && <p className="mb-2 text-sm">{summary.tieNote}</p>}
       <SweepResultsTable label={label} rows={rows} speeds={tune.setup.speeds_mm_s} />
       {standstillCheckNote(tune, index) !== null && (
         <p className="mt-2 text-xs text-muted-foreground">{standstillCheckNote(tune, index)}</p>

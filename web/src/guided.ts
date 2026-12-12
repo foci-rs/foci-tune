@@ -84,6 +84,8 @@ export interface StepSummary {
   notes: string[];
   recommendation: RecommendationView | null;
   extend: "Below" | "Above" | null;
+  /** Said when several gains scored within measurement noise of the best; null when one is clearly best. */
+  tieNote: string | null;
   halt: string | null;
   pause: string | null;
   failed: string | null;
@@ -136,11 +138,25 @@ export function stepSummary(tune: Tune, step: number): StepSummary {
     notes: s.notes.map((n) => noteText(n)),
     recommendation,
     extend: assessment === null ? null : (s.recommendation?.extend ?? null),
+    tieNote: assessment === null ? null : tieNote(s, assessment),
     halt: halt === null ? null : `The sweep stopped at gain ${gainAt(s, halt[0])}: ${haltText(halt[1])}.`,
     pause: pause === null ? null : `Paused at gain ${gainAt(s, pause[0])}: ${pauseText(pause[1])}.`,
     failed: s.failed,
     driftLines: driftLines(s.drift),
   };
+}
+
+function tieNote(step: TuneStep, assessment: LadderAssessment): string | null {
+  const tie = assessment.tie;
+  if (tie.length < 2) return null;
+  const scored = assessment.verdicts.filter((v) => v.score !== null).length;
+  const lowest = gainAt(step, tie[0]);
+  if (tie.length === scored) {
+    return `These gains could not be told apart: all ${scored} scored gains were within measurement noise of each other, so changing this gain made no measurable difference. The lowest, ${lowest}, is recommended.`;
+  }
+  const names = tie.map((i) => gainAt(step, i));
+  const list = `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Gains ${list} scored within measurement noise of the best. The lowest, ${lowest}, is recommended.`;
 }
 
 /** One line per speed whose re-run drifted or could not be assessed. */
