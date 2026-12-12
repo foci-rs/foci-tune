@@ -274,8 +274,24 @@ export interface ProbeRecord {
   damping?: DampingOutcome | null;
 }
 
+export interface RingMode {
+  damped_hz: number;
+  zeta: number;
+  hz_spread: number;
+  fitted: number;
+}
+
 export type DampingOutcome =
-  | { status: "assessed"; zeta: number; damped_hz: number; hz_spread: number; fitted: number; edges: number }
+  | {
+      status: "assessed";
+      zeta: number;
+      damped_hz: number;
+      hz_spread: number;
+      fitted: number;
+      edges: number;
+      /** Every ring mode found; absent in records written before modes were tracked. */
+      modes?: RingMode[];
+    }
   | { status: "unassessable"; reason: string };
 
 export interface RestRecord {

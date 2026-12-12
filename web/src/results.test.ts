@@ -109,6 +109,32 @@ test("a probe says why its per-edge damping was rejected, not the ensemble value
   expect(measuredLines(assessed, "probe").slice(0, 2)).toEqual(["Damping: 0.052", "Ringing frequency: 69.2 Hz"]);
 });
 
+test("a probe that rang at two frequencies reports each, led by the less damped one", () => {
+  const run = probeRun({
+    velocity: { status: "fit", zeta: 0.056, damped_hz: 74 },
+    edges: 72,
+    torque_psd_peak_hz: null,
+    damping: {
+      status: "assessed",
+      zeta: 0.035,
+      damped_hz: 215.2,
+      hz_spread: 9,
+      fitted: 67,
+      edges: 72,
+      modes: [
+        { damped_hz: 75.1, zeta: 0.05, hz_spread: 2, fitted: 22 },
+        { damped_hz: 215.2, zeta: 0.035, hz_spread: 9, fitted: 45 },
+      ],
+    },
+  });
+  expect(measuredLines(run, "probe").slice(0, 4)).toEqual([
+    "Damping: 0.035",
+    "Ringing frequency: 215.2 Hz",
+    "The loop rings at 2 frequencies: 75.1 Hz (damping 0.050, 22 step responses), 215.2 Hz (damping 0.035, 45 step responses). The lowest damping is the one shown.",
+    "Step responses recorded: 72 (at least 20 are needed)",
+  ]);
+});
+
 test("a probe whose fit failed says so, and a run without metrics says nothing was measured", () => {
   const failed = probeRun({
     velocity: { status: "failed", reason: "no oscillation" },

@@ -109,6 +109,15 @@ export function measuredLines(run: Run, type: RunType): string[] {
       v.status === "assessed" || v.status === "fit"
         ? [`Damping: ${formatNumber(v.zeta, 3)}`, `Ringing frequency: ${formatNumber(v.damped_hz, 1)} Hz`]
         : [`Damping: could not be measured (${v.reason})`];
+    const modes = p.damping?.status === "assessed" ? (p.damping.modes ?? []) : [];
+    if (modes.length > 1) {
+      const each = modes
+        .map(
+          (m) => `${formatNumber(m.damped_hz, 1)} Hz (damping ${formatNumber(m.zeta, 3)}, ${m.fitted} step responses)`,
+        )
+        .join(", ");
+      lines.push(`The loop rings at ${modes.length} frequencies: ${each}. The lowest damping is the one shown.`);
+    }
     lines.push(`Step responses recorded: ${p.edges} (at least ${PROBE_MIN_EDGES} are needed)`);
     if (p.torque_psd_peak_hz !== null) lines.push(`Torque noise peaks at ${formatNumber(p.torque_psd_peak_hz, 1)} Hz`);
     return lines;
