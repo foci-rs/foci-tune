@@ -175,6 +175,12 @@ pub enum EdgeDampingError {
         /// Edge responses offered to the fit.
         edges: usize,
     },
+    /// The fits are spread over modes that each hold too few edges to assess.
+    #[error("no ring mode has {MIN_FITTED_EDGES} step responses; the largest has {largest}")]
+    NoFullMode {
+        /// Edges in the largest mode.
+        largest: usize,
+    },
     /// The fitted frequencies scatter too widely to come from a ring.
     #[error(
         "ring frequency spread {hz_spread:.1} Hz exceeds {:.0}% of {damped_hz:.1} Hz",
@@ -220,7 +226,8 @@ fn fit_pool() -> Option<&'static ThreadPool> {
 ///
 /// [`EdgeDampingError::TooFewFits`] with fewer than [`MIN_FITTED_EDGES`] admissible fits;
 /// [`EdgeDampingError::Incoherent`] when the scaled MAD of a mode's damped frequencies exceeds
-/// [`MAX_RELATIVE_HZ_SPREAD`] of its median, or when no group reaches [`MIN_FITTED_EDGES`].
+/// [`MAX_RELATIVE_HZ_SPREAD`] of its median;
+/// [`EdgeDampingError::NoFullMode`] when no group reaches [`MIN_FITTED_EDGES`].
 pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, EdgeDampingError> {
     let fit_one = |r: &Vec<f64>| fit_damped_edge(r, dt_s).ok();
     let fits: Vec<DampedFit> = match fit_pool() {
@@ -254,12 +261,8 @@ pub fn edge_damping(responses: &[Vec<f64>], dt_s: f64) -> Result<EdgeDamping, Ed
         modes.push(mode);
     }
     let Some(worst) = modes.iter().min_by(|a, b| a.zeta.total_cmp(&b.zeta)) else {
-        let all: Vec<&DampedFit> = fits.iter().collect();
-        let pooled = ring_mode(&all);
-        return Err(EdgeDampingError::Incoherent {
-            hz_spread: pooled.hz_spread,
-            damped_hz: pooled.damped_hz,
-        });
+        let largest = groups.iter().map(Vec::len).max().unwrap_or(0);
+        return Err(EdgeDampingError::NoFullMode { largest });
     };
     Ok(EdgeDamping {
         zeta: worst.zeta,

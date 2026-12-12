@@ -158,6 +158,19 @@ fn a_few_stray_edges_at_another_frequency_do_not_form_a_mode() {
 }
 
 #[test]
+fn edges_split_across_modes_too_small_to_assess_say_so_not_a_spread() {
+    let responses = two_modes((100.0, 0.034, 8), (250.0, 0.034, 8));
+
+    let d = edge_damping(&responses, DT);
+
+    assert_eq!(d, Err(EdgeDampingError::NoFullMode { largest: 8 }), "{d:?}");
+    assert_eq!(
+        d.unwrap_err().to_string(),
+        "no ring mode has 12 step responses; the largest has 8"
+    );
+}
+
+#[test]
 fn frequencies_scattered_beyond_the_relative_limit_are_unassessable() {
     let responses: Vec<Vec<f64>> = ramp(110.0, 230.0, 33)
         .iter()
