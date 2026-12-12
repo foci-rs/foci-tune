@@ -787,6 +787,13 @@ async fn repeat_result_reads_per_edge_damping_not_the_ensemble_fit() {
     let result = repeat_result(Some(&incoherent), &[], None);
 
     assert_eq!(result.zeta, RungOutcome::Unassessable);
+    assert_eq!(
+        result.zeta_reason.as_deref(),
+        Some("ring frequency spread 36.7 Hz exceeds 15% of 175.8 Hz")
+    );
+
+    let assessed = repeat_result(Some(&probe_run), &[], None);
+    assert_eq!(assessed.zeta_reason, None);
 }
 
 fn board(rig: &Rig) -> ([i32; 4], [u16; 4]) {

@@ -480,10 +480,13 @@ pub fn repeat_result(
     tracking: &[Option<&Run>],
     standstill: Option<&Run>,
 ) -> RepeatResult {
-    let zeta = done_channel(probe)
-        .and_then(|c| c.probe.as_ref())
+    let probe_record = done_channel(probe).and_then(|c| c.probe.as_ref());
+    let zeta = probe_record
         .and_then(ProbeRecord::headline_zeta)
         .map_or(RungOutcome::Unassessable, RungOutcome::Assessed);
+    let zeta_reason = probe_record
+        .and_then(ProbeRecord::headline_failure)
+        .map(str::to_owned);
     let p99_by_speed = tracking
         .iter()
         .map(|run| {
@@ -497,6 +500,7 @@ pub fn repeat_result(
         .and_then(|s| s.worst_torque_sd);
     RepeatResult {
         zeta,
+        zeta_reason,
         p99_by_speed,
         worst_torque_sd,
     }

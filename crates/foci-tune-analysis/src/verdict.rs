@@ -9,6 +9,9 @@ use crate::ladder::{RungOutcome, median};
 pub struct RepeatResult {
     /// Velocity damping of the run.
     pub zeta: RungOutcome,
+    /// Why `zeta` is unassessable, when the run recorded a reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zeta_reason: Option<String>,
     /// Tracking p99 per chosen speed; `None` for a missing or not-comparable result.
     pub p99_by_speed: Vec<Option<f64>>,
     /// Worst per-rest torque sd of the standstill run; `None` when unusable.

@@ -662,6 +662,18 @@ pub struct ProbeRecord {
 }
 
 impl ProbeRecord {
+    /// Why [`Self::headline_zeta`] has no value; `None` when it has one.
+    pub fn headline_failure(&self) -> Option<&str> {
+        match &self.damping {
+            Some(DampingOutcome::Unassessable { reason }) => Some(reason),
+            Some(DampingOutcome::Assessed { .. }) => None,
+            None => match &self.velocity {
+                FitOutcome::Failed { reason } => Some(reason),
+                FitOutcome::Fit { .. } => None,
+            },
+        }
+    }
+
     /// The damping ratio rungs are gated on.
     ///
     /// The per-edge assessment when the record has one; otherwise the ensemble velocity fit.

@@ -86,6 +86,7 @@ fn tune(stepper: &str, state: TuneState) -> Tune {
                 skipped: None,
                 repeat_values: vec![RepeatResult {
                     zeta: RungOutcome::Assessed(0.11),
+                    zeta_reason: None,
                     p99_by_speed: vec![Some(12.5), None],
                     worst_torque_sd: Some(3.25),
                 }],

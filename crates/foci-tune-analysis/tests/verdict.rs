@@ -15,6 +15,7 @@ fn gated() -> Gates {
 fn rep(zeta: f64, p99: &[Option<f64>], sd: Option<f64>) -> RepeatResult {
     RepeatResult {
         zeta: RungOutcome::Assessed(zeta),
+        zeta_reason: None,
         p99_by_speed: p99.to_vec(),
         worst_torque_sd: sd,
     }
